@@ -730,13 +730,15 @@ export default function DriverClient({
   }
 
   const isActive = gpsStatus === 'active'
+  // order taken and GPS on: the map takes the whole screen under a slim glass header
+  const focus = !!delivery && isActive
   const currentStep = navProgress?.next ?? null
 
   return (
-    <div className="dsp-root">
+    <div className={`dsp-root${focus ? ' dsp-root--focus' : ''}`}>
 
       {/* Header */}
-      <div className="dsp-header">
+      <div className={`dsp-header${focus ? ' dsp-header--focus' : ''}`}>
         <div className="dsp-header-top">
           {driverAvatar
             ? <img src={driverAvatar} alt={driverName} className="dsp-courier-av" style={{ objectFit: 'cover' }} />
@@ -754,15 +756,22 @@ export default function DriverClient({
                 ? <span className="dsp-badge-offline">Sin GPS</span>
                 : <span className="dsp-badge-offline">offline</span>
           }
+          {focus && (
+            <button type="button" className="dsp-header-earn" onClick={() => { setShowDay(true); loadDay() }} aria-label="Ganancias de hoy">
+              <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18"><path d="M2 6a2 2 0 012-2h12a2 2 0 012 2v1H2V6zm0 3h16v5a2 2 0 01-2 2H4a2 2 0 01-2-2V9zm11 2a1 1 0 100 2h2a1 1 0 100-2h-2z" /></svg>
+            </button>
+          )}
         </div>
-        <button className="dsp-day-bar" onClick={() => { setShowDay(true); loadDay() }}>
-          <span className="dsp-day-bar-lbl">Ganancias hoy</span>
-          <span className="dsp-day-bar-val">{day ? money(day.earned, day.currency) : '—'}</span>
-          <span className="dsp-day-bar-sub">
-            {day ? `${day.deliveries} ${day.deliveries === 1 ? 'entrega' : 'entregas'}` : ''}
-            <svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16"><path fillRule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clipRule="evenodd" /></svg>
-          </span>
-        </button>
+        {!focus && (
+          <button className="dsp-day-bar" onClick={() => { setShowDay(true); loadDay() }}>
+            <span className="dsp-day-bar-lbl">Ganancias hoy</span>
+            <span className="dsp-day-bar-val">{day ? money(day.earned, day.currency) : '—'}</span>
+            <span className="dsp-day-bar-sub">
+              {day ? `${day.deliveries} ${day.deliveries === 1 ? 'entrega' : 'entregas'}` : ''}
+              <svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16"><path fillRule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clipRule="evenodd" /></svg>
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Second step before closing the order: the customer's data disappears from the screen */}
@@ -900,7 +909,7 @@ export default function DriverClient({
       )}
 
       {/* Install banner */}
-      {installState === 'android' && (
+      {installState === 'android' && !focus && (
         <div className="dsp-install-bar">
           <div className="dsp-install-text">
             <strong>Instalar como app</strong>
@@ -913,7 +922,7 @@ export default function DriverClient({
         </div>
       )}
 
-      {installState === 'ios' && !showIosHint && (
+      {installState === 'ios' && !showIosHint && !focus && (
         <div className="dsp-install-bar">
           <div className="dsp-install-text">
             <strong>Instalar como app</strong>
@@ -926,7 +935,7 @@ export default function DriverClient({
         </div>
       )}
 
-      {installState === 'ios' && showIosHint && (
+      {installState === 'ios' && showIosHint && !focus && (
         <div className="dsp-install-hint">
           <div className="dsp-install-hint-step">
             <span className="dsp-install-hint-num">1</span>

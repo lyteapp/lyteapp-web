@@ -5,6 +5,7 @@ import Map, { Marker, Source, Layer, NavigationControl } from 'react-map-gl'
 import type { MapRef } from 'react-map-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
 import { angleDelta } from '../../lib/heading'
+import { MAP_STYLES, loadMapPrefs, saveMapPrefs, type MapPrefs } from '../../lib/mapPrefs'
 
 function calcBearing([lat1, lng1]: [number, number], [lat2, lng2]: [number, number]): number {
   const dLng = (lng2 - lng1) * Math.PI / 180
@@ -54,6 +55,13 @@ export default function DriverMap({
 }: Props) {
   const mapRef = useRef<MapRef>(null)
   const [loaded, setLoaded] = useState(false)
+  const [prefs, setPrefs] = useState<MapPrefs>(loadMapPrefs)
+  const [showSettings, setShowSettings] = useState(false)
+  function updatePrefs(patch: Partial<MapPrefs>) {
+    const next = { ...prefs, ...patch }
+    setPrefs(next)
+    saveMapPrefs(next)
+  }
 
   // ── Arrow heading: eased the short way round (359° → 1° is 2°, not 358°) ──
   // The angle is unbounded; Mapbox keeps the marker aligned with the map.
@@ -111,17 +119,27 @@ export default function DriverMap({
   }, [driverLat, driverLng])
 
   // ── Camera: nav/follow mode — easeTo so consecutive calls don't stutter ──
-  useEffect(() => {
-    if (!loaded || !mapRef.current || !followDriver || !driverLat || !driverLng) return
-    const driverPos: [number, number] = [driverLat, driverLng]
-    const bearing = routeCoords && routeCoords.length > 2 ? routeBearing(driverPos, routeCoords) : null
+  function centerOnDriver() {
+    if (!mapRef.current || !driverLat || !driverLng) return
+    const bearing = routeCoords && routeCoords.length > 2 ? routeBearing([driverLat, driverLng], routeCoords) : null
     mapRef.current.easeTo({
       center: [driverLng, driverLat],
       zoom: 18, pitch: 60, bearing: bearing ?? mapRef.current.getBearing(),
       duration: 1000,
     })
+  }
+
+  // follows every fix only when auto-centering is on
+  useEffect(() => {
+    if (loaded && followDriver && prefs.autoCenter) centerOnDriver()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, followDriver, driverLat, driverLng])
+  }, [loaded, followDriver, prefs.autoCenter, driverLat, driverLng])
+
+  // with it off, the map is placed on the driver once when navigation starts and then left alone
+  useEffect(() => {
+    if (loaded && followDriver && !prefs.autoCenter) centerOnDriver()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, followDriver])
 
   // ── Camera: overview mode — fit bounds only when entering overview ──
   useEffect(() => {
@@ -152,11 +170,12 @@ export default function DriverMap({
     : null
 
   return (
+    <>
     <Map
       ref={mapRef}
       initialViewState={{ longitude: customerLng, latitude: customerLat, zoom: 16, pitch: 0, bearing: 0 }}
       style={{ width: '100%', height: '100%' }}
-      mapStyle="mapbox://styles/mapbox/standard"
+      mapStyle={MAP_STYLES.find(s => s.id === prefs.style)!.url}
       mapboxAccessToken={mapboxToken}
       scrollZoom
       doubleClickZoom
@@ -233,5 +252,61 @@ export default function DriverMap({
         </div>
       )}
     </Map>
+
+    <div className="dsp-map-fabs">
+      <button type="button" className="dsp-map-fab" onClick={() => setShowSettings(true)} aria-label="Ajustes del mapa">
+        <svg viewBox="0 0 20 20" fill="currentColor" width="22" height="22"><path fillRule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z" clipRule="evenodd" /></svg>
+      </button>
+      {followDriver && !prefs.autoCenter && (
+        <button type="button" className="dsp-map-fab" onClick={centerOnDriver} aria-label="Centrar en mi posición">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" width="22" height="22"><circle cx="12" cy="12" r="3.5" /><circle cx="12" cy="12" r="8" /><path d="M12 1v3M12 20v3M1 12h3M20 12h3" /></svg>
+        </button>
+      )}
+    </div>
+
+    {showSettings && (
+      <div className="dsp-day-overlay" onClick={() => setShowSettings(false)}>
+        <div className="dsp-day-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label="Ajustes del mapa">
+          <div className="dsp-day-grip" />
+          <div className="dsp-day-head">
+            <div className="dsp-day-title">Ajustes del mapa</div>
+            <button className="dsp-day-close" onClick={() => setShowSettings(false)} aria-label="Cerrar">
+              <svg viewBox="0 0 20 20" fill="currentColor"><path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" /></svg>
+            </button>
+          </div>
+          <div className="dsp-day-body">
+            <div className="dsp-contact-lbl">Tipo de mapa</div>
+            <div className="dsp-map-styles">
+              {MAP_STYLES.map(s => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`dsp-map-style${prefs.style === s.id ? ' on' : ''}`}
+                  aria-pressed={prefs.style === s.id}
+                  onClick={() => updatePrefs({ style: s.id })}
+                >
+                  <span className={`dsp-map-swatch ${s.id}`} />
+                  {s.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="dsp-map-toggle"
+              role="switch"
+              aria-checked={prefs.autoCenter}
+              onClick={() => updatePrefs({ autoCenter: !prefs.autoCenter })}
+            >
+              <span className="dsp-map-toggle-text">
+                <strong>Centrar el mapa automáticamente</strong>
+                <span>{prefs.autoCenter ? 'El mapa vuelve a ti aunque lo alejes.' : 'El mapa se queda donde lo dejes. Usa el botón de mira para volver a ti.'}</span>
+              </span>
+              <span className={`dsp-map-switch${prefs.autoCenter ? ' on' : ''}`}><span /></span>
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   )
 }

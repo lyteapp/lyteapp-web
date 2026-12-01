@@ -652,6 +652,37 @@
 .dsp-confirm-yes { background: #16A34A; color: #fff; margin-bottom: 8px; }
 .dsp-confirm-no { background: #F1F5F9; color: #0F172A; }
 
+/* Map settings: gear + recenter over the map, and the sheet */
+.dsp-map-fabs { position: absolute; right: 12px; top: 150px; z-index: 1002; display: flex; flex-direction: column; gap: 10px; }
+.dsp-map-fab {
+  width: 46px; height: 46px; border-radius: 50%; border: none; cursor: pointer;
+  background: rgba(15,23,42,0.82); color: #fff; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+}
+.dsp-map-fab:active { transform: scale(0.94); }
+.dsp-map-styles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 18px; }
+.dsp-map-style {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; cursor: pointer;
+  border: 2px solid #E2E8F0; background: transparent; color: inherit; font: inherit; font-size: 15px; font-weight: 700; text-align: left;
+}
+.dsp-map-style.on { border-color: #7C3AED; background: rgba(124,58,237,0.08); }
+.dsp-map-swatch { width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0; border: 1px solid rgba(0,0,0,0.12); }
+.dsp-map-swatch.standard { background: linear-gradient(135deg, #E8EEF4 0 45%, #A7D8A0 45% 70%, #F5D58B 70%); }
+.dsp-map-swatch.satellite { background: linear-gradient(135deg, #2F4A2A 0 40%, #5B6B3C 40% 70%, #3B4E63 70%); }
+.dsp-map-swatch.dark { background: linear-gradient(135deg, #1B1F2A 0 50%, #2B3242 50% 75%, #3A4358 75%); }
+.dsp-map-swatch.streets { background: linear-gradient(135deg, #F3F0E8 0 45%, #FFFFFF 45% 65%, #F6C667 65%); }
+.dsp-map-toggle {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 14px; text-align: left;
+  padding: 14px; border-radius: 14px; border: 2px solid #E2E8F0; background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.dsp-map-toggle-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.dsp-map-toggle-text strong { font-size: 15px; font-weight: 700; }
+.dsp-map-toggle-text span { font-size: 12.5px; color: #64748B; line-height: 1.35; }
+.dsp-map-switch { width: 46px; height: 28px; border-radius: 14px; background: #CBD5E1; position: relative; flex-shrink: 0; transition: background 0.2s; }
+.dsp-map-switch span { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.3); transition: transform 0.2s; }
+.dsp-map-switch.on { background: #7C3AED; }
+.dsp-map-switch.on span { transform: translateX(18px); }
+
 /* ── Available orders ── */
 .dsp-order-list {
   display: flex;
@@ -1496,5 +1527,8 @@
   .dsp-day-row { border-bottom-color: #334155; }
   .dsp-day-date, .dsp-day-row-meta { color: #94A3B8; }
   .dsp-confirm-no { background: #334155; color: #F1F5F9; }
+  .dsp-map-style, .dsp-map-toggle { border-color: #334155; }
+  .dsp-map-toggle-text span { color: #94A3B8; }
+  .dsp-map-switch { background: #475569; }
   .dsp-confirm-warn { background: #451a03; color: #FCD34D; }
 }

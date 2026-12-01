@@ -20,11 +20,14 @@
 }
 
 .dsp-header-top {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 12px;
   padding: 14px 16px 12px;
 }
+.dsp-header-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.dsp-header-right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 
 .dsp-header-stats {
   display: grid;
@@ -1563,6 +1566,7 @@
   padding: env(safe-area-inset-top, 0px) 12px 0;
 }
 .dsp-header--focus .dsp-courier-av { width: 30px; height: 30px; font-size: 13px; }
+.dsp-header--focus .dsp-logo, .dsp-header--focus .dsp-logo-av { width: 32px; height: 32px; border-radius: 9px; font-size: 14px; }
 .dsp-header--focus .dsp-courier-name { font-size: 13.5px; }
 .dsp-header--focus .dsp-store { display: none; }
 .dsp-header-earn {

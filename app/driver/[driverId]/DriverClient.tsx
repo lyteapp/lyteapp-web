@@ -115,7 +115,7 @@ const money = (n: number, currency: string) =>
   `${currency === 'EUR' ? '€' : '$'}${n.toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 export default function DriverClient({
-  driverId, driverName, driverAvatar, storeId, storeName,
+  driverId, driverName, driverAvatar, storeId, storeName, storeLogo,
   initialDelivery, mapboxToken,
 }: Props) {
   const [delivery, setDelivery]         = useState<ActiveDelivery | null>(initialDelivery)
@@ -740,27 +740,35 @@ export default function DriverClient({
       {/* Header */}
       <div className={`dsp-header${focus ? ' dsp-header--focus' : ''}`}>
         <div className="dsp-header-top">
-          {driverAvatar
-            ? <img src={driverAvatar} alt={driverName} className="dsp-courier-av" style={{ objectFit: 'cover' }} />
-            : <div className="dsp-courier-av">{driverName[0]?.toUpperCase()}</div>
-          }
-          <div className="dsp-courier-info">
-            <div className="dsp-courier-name">{driverName}</div>
-            <div className="dsp-store">{storeName}</div>
+          <div className="dsp-header-left">
+            {driverAvatar
+              ? <img src={driverAvatar} alt={driverName} className="dsp-courier-av" style={{ objectFit: 'cover' }} />
+              : <div className="dsp-courier-av">{driverName[0]?.toUpperCase()}</div>
+            }
+            <div className="dsp-courier-info">
+              <div className="dsp-courier-name">{driverName}</div>
+              <div className="dsp-store">{storeName}</div>
+            </div>
           </div>
-          {gpsStatus === 'active' && delivery
-            ? <span className="dsp-badge-route">en ruta</span>
-            : gpsStatus === 'active'
-              ? <span className="dsp-badge-gps"><span className="dsp-badge-dot" />GPS activo</span>
-              : gpsStatus === 'error'
-                ? <span className="dsp-badge-offline">Sin GPS</span>
-                : <span className="dsp-badge-offline">offline</span>
+          {storeLogo
+            ? <img src={storeLogo} alt={storeName} className="dsp-logo" />
+            : <div className="dsp-logo-av" aria-label={storeName}>{storeName[0]?.toUpperCase()}</div>
           }
-          {focus && (
-            <button type="button" className="dsp-header-earn" onClick={() => { setShowDay(true); loadDay() }} aria-label="Ganancias de hoy">
-              <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18"><path d="M2 6a2 2 0 012-2h12a2 2 0 012 2v1H2V6zm0 3h16v5a2 2 0 01-2 2H4a2 2 0 01-2-2V9zm11 2a1 1 0 100 2h2a1 1 0 100-2h-2z" /></svg>
-            </button>
-          )}
+          <div className="dsp-header-right">
+            {gpsStatus === 'active' && delivery
+              ? <span className="dsp-badge-route">en ruta</span>
+              : gpsStatus === 'active'
+                ? <span className="dsp-badge-gps"><span className="dsp-badge-dot" />GPS activo</span>
+                : gpsStatus === 'error'
+                  ? <span className="dsp-badge-offline">Sin GPS</span>
+                  : <span className="dsp-badge-offline">offline</span>
+            }
+            {focus && (
+              <button type="button" className="dsp-header-earn" onClick={() => { setShowDay(true); loadDay() }} aria-label="Ganancias de hoy">
+                <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18"><path d="M2 6a2 2 0 012-2h12a2 2 0 012 2v1H2V6zm0 3h16v5a2 2 0 01-2 2H4a2 2 0 01-2-2V9zm11 2a1 1 0 100 2h2a1 1 0 100-2h-2z" /></svg>
+              </button>
+            )}
+          </div>
         </div>
         {!focus && (
           <button className="dsp-day-bar" onClick={() => { setShowDay(true); loadDay() }}>

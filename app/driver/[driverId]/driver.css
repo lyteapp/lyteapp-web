@@ -1623,3 +1623,21 @@
 @media (prefers-color-scheme: dark) {
   .dsp-header-gear { border-color: #334155; color: #94A3B8; }
 }
+
+/* ── Arrow choice (settings) ── */
+.dsp-arrow-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }
+.dsp-arrow-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 6px 10px; border-radius: 14px; cursor: pointer;
+  border: 2px solid #E2E8F0; background: transparent; color: inherit; font: inherit; font-size: 12px; font-weight: 700; text-align: center; line-height: 1.2;
+}
+.dsp-arrow-tile.on { border-color: var(--dsp-accent); background: color-mix(in srgb, var(--dsp-accent) 8%, transparent); }
+.dsp-arrow-prev {
+  position: relative; width: 100%; height: 56px; border-radius: 10px; background: #E8EEF4; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+}
+.dsp-arrow-prev-ptr { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; }
+.dsp-arrow-prev > svg { transform: scale(0.85); }
+@media (prefers-color-scheme: dark) {
+  .dsp-arrow-tile { border-color: #334155; }
+  .dsp-arrow-prev { background: #334155; }
+}

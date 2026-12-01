@@ -9,7 +9,7 @@ import { compassFromEvent, courseFromFixes, smoothAngle, MOVING_MS, type Fix } f
 import { filterFix, type GpsFilterState } from '../../lib/gpsFilter'
 import { whatsappLink } from '../../lib/phone'
 import SlideToConfirm from './SlideToConfirm'
-import AccentPicker from './AccentPicker'
+import SettingsPanel from './SettingsPanel'
 import { getAccentPref, onAccent, setAccentPref, subscribeAccent } from '../../lib/accent'
 
 const DriverMap = dynamic(() => import('./DriverMap'), { ssr: false, loading: () => (
@@ -810,7 +810,10 @@ export default function DriverClient({
               </button>
             </div>
             <div className="dsp-day-body">
-              <AccentPicker accent={accent} storeAccent={storeAccent} usingStore={accentPref == null} onChange={setAccentPref} />
+              <SettingsPanel
+                accent={accent} storeAccent={storeAccent} usingStoreAccent={accentPref == null} onAccentChange={setAccentPref}
+                driverAvatar={driverAvatar} driverName={driverName}
+              />
             </div>
           </div>
         </div>
@@ -1028,6 +1031,8 @@ export default function DriverClient({
                   storeAccent={storeAccent}
                   usingStoreAccent={accentPref == null}
                   onAccentChange={setAccentPref}
+                  driverAvatar={driverAvatar}
+                  driverName={driverName}
                 />
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: 8, color: '#94A3B8' }}>

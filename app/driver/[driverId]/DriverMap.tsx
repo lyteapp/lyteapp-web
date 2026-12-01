@@ -1,13 +1,14 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import Map, { Marker, Source, Layer, NavigationControl } from 'react-map-gl'
 import type { MapRef } from 'react-map-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
 import { angleDelta } from '../../lib/heading'
-import { MAP_STYLES, loadMapPrefs, saveMapPrefs, type MapPrefs } from '../../lib/mapPrefs'
+import { DEFAULT_MAP_PREFS, MAP_STYLES, getMapPrefs, subscribeMapPrefs } from '../../lib/mapPrefs'
 import { onAccent } from '../../lib/accent'
-import AccentPicker from './AccentPicker'
+import SettingsPanel from './SettingsPanel'
+import { ArrowShape, PhotoPointer, PhotoPuck } from './DriverArrow'
 
 function calcBearing([lat1, lng1]: [number, number], [lat2, lng2]: [number, number]): number {
   const dLng = (lng2 - lng1) * Math.PI / 180
@@ -52,30 +53,28 @@ interface Props {
   storeAccent: string
   usingStoreAccent: boolean
   onAccentChange: (hex: string | null) => void
+  driverAvatar: string | null
+  driverName: string
 }
 
 export default function DriverMap({
   customerLat, customerLng, customerName,
   driverLat, driverLng,
   routeCoords, followDriver, heading, mapboxToken,
-  accent, storeAccent, usingStoreAccent, onAccentChange,
+  accent, storeAccent, usingStoreAccent, onAccentChange, driverAvatar, driverName,
 }: Props) {
   const mapRef = useRef<MapRef>(null)
   const [loaded, setLoaded] = useState(false)
-  const [prefs, setPrefs] = useState<MapPrefs>(loadMapPrefs)
+  const prefs = useSyncExternalStore(subscribeMapPrefs, getMapPrefs, () => DEFAULT_MAP_PREFS)
   const [showSettings, setShowSettings] = useState(false)
   // auto-center off: the map follows the arrow but stops once the driver drags it away
   const [dragged, setDragged] = useState(false)
   const [prevFollow, setPrevFollow] = useState(followDriver)
   if (prevFollow !== followDriver) { setPrevFollow(followDriver); setDragged(false) }
+  const [prevAuto, setPrevAuto] = useState(prefs.autoCenter)
+  if (prevAuto !== prefs.autoCenter) { setPrevAuto(prefs.autoCenter); setDragged(false) }
   const holdFollow = useRef(0)
   const placed = useRef(false)
-  function updatePrefs(patch: Partial<MapPrefs>) {
-    const next = { ...prefs, ...patch }
-    setPrefs(next)
-    saveMapPrefs(next)
-    setDragged(false)
-  }
 
   // ── Arrow heading: eased the short way round (359° → 1° is 2°, not 358°) ──
   // The angle is unbounded; Mapbox keeps the marker aligned with the map.
@@ -241,23 +240,28 @@ export default function DriverMap({
         </div>
       </Marker>
 
-      {/* Driver arrow — rendered at smoothed position */}
-      {smoothPos && (
+      {/* Driver mark — rendered at the smoothed position */}
+      {smoothPos && prefs.arrow !== 'photo' && (
         <Marker longitude={smoothPos[1]} latitude={smoothPos[0]} anchor="center" rotation={shownHeading} rotationAlignment="map" pitchAlignment="viewport">
           <div style={{
             filter: 'drop-shadow(0 3px 6px rgba(0,0,0,0.4))',
             width: 36, height: 45,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
           }}>
-            <svg viewBox="0 0 32 40" width="32" height="40" style={{ overflow: 'visible' }}>
-              <ellipse cx="16" cy="39" rx="9" ry="2.5" fill="rgba(0,0,0,0.22)" />
-              <path d="M16 2 L3 36 L16 29 Z" fill="#60A5FA" />
-              <path d="M16 2 L29 36 L16 29 Z" fill="#1D4ED8" />
-              <path d="M3 36 Q16 41 29 36 L16 29 Z" fill="#2563EB" />
-              <line x1="16" y1="2" x2="16" y2="29" stroke="rgba(255,255,255,0.42)" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
+            <ArrowShape id={prefs.arrow} accent={accent} />
           </div>
         </Marker>
+      )}
+      {/* Photo: the pointer turns with the vehicle, the face stays upright */}
+      {smoothPos && prefs.arrow === 'photo' && (
+        <>
+          <Marker longitude={smoothPos[1]} latitude={smoothPos[0]} anchor="center" rotation={shownHeading} rotationAlignment="map" pitchAlignment="viewport">
+            <PhotoPointer accent={accent} />
+          </Marker>
+          <Marker longitude={smoothPos[1]} latitude={smoothPos[0]} anchor="center" pitchAlignment="viewport">
+            <PhotoPuck avatar={driverAvatar} initial={driverName[0]?.toUpperCase() ?? '?'} accent={accent} />
+          </Marker>
+        </>
       )}
 
       {/* Customer name chip — only in overview mode */}
@@ -297,35 +301,10 @@ export default function DriverMap({
             </button>
           </div>
           <div className="dsp-day-body">
-            <AccentPicker accent={accent} storeAccent={storeAccent} usingStore={usingStoreAccent} onChange={onAccentChange} />
-            <div className="dsp-contact-lbl">Tipo de mapa</div>
-            <div className="dsp-map-styles">
-              {MAP_STYLES.map(s => (
-                <button
-                  key={s.id}
-                  type="button"
-                  className={`dsp-map-style${prefs.style === s.id ? ' on' : ''}`}
-                  aria-pressed={prefs.style === s.id}
-                  onClick={() => updatePrefs({ style: s.id })}
-                >
-                  <span className={`dsp-map-swatch ${s.id}`} />
-                  {s.label}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              className="dsp-map-toggle"
-              role="switch"
-              aria-checked={prefs.autoCenter}
-              onClick={() => updatePrefs({ autoCenter: !prefs.autoCenter })}
-            >
-              <span className="dsp-map-toggle-text">
-                <strong>Centrar el mapa automáticamente</strong>
-                <span>{prefs.autoCenter ? 'El mapa vuelve a ti y a la vista de navegación aunque lo alejes.' : 'El mapa te sigue, pero respeta el zoom y el ángulo que pongas. Si lo arrastras, usa la mira para volver a ti.'}</span>
-              </span>
-              <span className={`dsp-map-switch${prefs.autoCenter ? ' on' : ''}`}><span /></span>
-            </button>
+            <SettingsPanel
+              accent={accent} storeAccent={storeAccent} usingStoreAccent={usingStoreAccent} onAccentChange={onAccentChange}
+              driverAvatar={driverAvatar} driverName={driverName}
+            />
           </div>
         </div>
       </div>

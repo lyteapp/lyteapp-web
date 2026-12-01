@@ -6,6 +6,7 @@ import { supabase } from '../../lib/supabase'
 import type { ActiveDelivery } from './page'
 import { fetchBestRoute, routeProgress, trackOffRoute, type NavRoute, type NavProgress, type OffRouteState } from '../../lib/driverRoute'
 import { compassFromEvent, courseFromFixes, smoothAngle, MOVING_MS, type Fix } from '../../lib/heading'
+import { filterFix, type GpsFilterState } from '../../lib/gpsFilter'
 import { whatsappLink } from '../../lib/phone'
 import SlideToConfirm from './SlideToConfirm'
 
@@ -219,6 +220,7 @@ export default function DriverClient({
   const pendingFix  = useRef<{ lat: number; lng: number; acc: number | null } | null>(null)
   const sendTimer   = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastGoodFix = useRef(0)
+  const gpsFilter   = useRef<GpsFilterState>(null)
   const flushLocation = useCallback(async () => {
     if (sendTimer.current) { clearTimeout(sendTimer.current); sendTimer.current = null }
     const fix = pendingFix.current
@@ -232,11 +234,14 @@ export default function DriverClient({
     })
     setLastUpdate(new Date())
   }, [driverId, storeId])
-  const sendLocation = useCallback((lat: number, lng: number, acc: number | null = null, motion?: { courseDeg: number | null; speedMs: number | null }) => {
+  const sendLocation = useCallback((rawLat: number, rawLng: number, acc: number | null = null, motion?: { courseDeg: number | null; speedMs: number | null }) => {
     const precise = acc == null || acc <= 60
     if (!precise && Date.now() - lastGoodFix.current < 30_000) return
     if (precise) lastGoodFix.current = Date.now()
-    setDriverPos([lat, lng])
+    // steadied by the filter: weighs each fix by its accuracy, drops jumps, holds still when stopped
+    const filtered = filterFix(gpsFilter.current, { lat: rawLat, lng: rawLng, accM: acc, at: Date.now(), speedMs: motion?.speedMs ?? null, courseDeg: motion?.courseDeg ?? null })
+    gpsFilter.current = filtered.state
+    let lat = filtered.lat, lng = filtered.lng
     const route = navRouteRef.current
     if (route) {
       const pr = routeProgress(route, [lat, lng], segHint.current)
@@ -250,7 +255,10 @@ export default function DriverClient({
         lastReroute.current = Date.now()
         rerouteRef.current([lat, lng])
       }
+      // driving along the road the route follows: the marker rides the road, not the GPS noise around it
+      if (pr.offRouteM <= 25 && (motion?.speedMs ?? 0) > MOVING_MS) [lat, lng] = pr.ahead[0]
     }
+    setDriverPos([lat, lng])
     pendingFix.current = { lat, lng, acc }
     const wait = 2000 - (Date.now() - lastSentAt.current)
     if (wait <= 0) flushLocation()
@@ -286,7 +294,7 @@ export default function DriverClient({
     document.addEventListener('click', startAudio, { once: true })
     startAudio()
 
-    const opts: PositionOptions = { enableHighAccuracy: true, timeout: 10000, maximumAge: 500 }
+    const opts: PositionOptions = { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     initCompass()
 
     watchId.current = navigator.geolocation.watchPosition(
@@ -326,6 +334,7 @@ export default function DriverClient({
     if (watchId.current !== null) { navigator.geolocation.clearWatch(watchId.current); watchId.current = null }
     if (fallbackInterval.current) { clearInterval(fallbackInterval.current); fallbackInterval.current = null }
     if (sendTimer.current) { clearTimeout(sendTimer.current); sendTimer.current = null }
+    gpsFilter.current = null
     pendingFix.current = null
     lockRelease.current?.(); lockRelease.current = null
     try { audioEl.current?.pause(); audioEl.current = null } catch { /* ignore */ }

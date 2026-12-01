@@ -7,6 +7,8 @@ import type { ActiveDelivery } from './page'
 import { fetchBestRoute, routeProgress, trackOffRoute, type NavRoute, type NavProgress, type OffRouteState } from '../../lib/driverRoute'
 import { compassFromEvent, courseFromFixes, smoothAngle, MOVING_MS, type Fix } from '../../lib/heading'
 import { filterFix, type GpsFilterState } from '../../lib/gpsFilter'
+import { playSound, say, stopSpeaking, unlockAudio } from '../../lib/driverAudio'
+import { guideNext, startGuide, INITIAL_GUIDE, type GuideState } from '../../lib/voiceGuide'
 import { whatsappLink } from '../../lib/phone'
 import SlideToConfirm from './SlideToConfirm'
 import SettingsPanel from './SettingsPanel'
@@ -164,6 +166,10 @@ export default function DriverClient({
   const segHint             = useRef(0)
   const offState            = useRef<OffRouteState>({ off: 0, wrong: 0 })
   const rerouting           = useRef(false)
+  const guideState          = useRef<GuideState>(INITIAL_GUIDE)
+  // orders already shown, to tell a new one from a refresh (null until the first load)
+  const seenOrders          = useRef<Set<string> | null>(null)
+  const hasDeliveryRef      = useRef(!!initialDelivery)
   const lastReroute         = useRef(0)
   const gpsCourse            = useRef<{ heading: number; at: number } | null>(null)
   const compassHdg           = useRef<number | null>(null)
@@ -261,7 +267,15 @@ export default function DriverClient({
       if (st.reroute && !rerouting.current && Date.now() - lastReroute.current > 10_000) {
         offState.current = { off: 0, wrong: 0 }
         lastReroute.current = Date.now()
+        playSound('reroute')
+        say('Recalculando ruta.')
         rerouteRef.current([lat, lng])
+      }
+      // spoken directions, only while on the road and not waiting for a new route
+      if (!rerouting.current && offState.current.off === 0 && offState.current.wrong === 0) {
+        const g = guideNext(guideState.current, route, pr, motion?.speedMs ?? null)
+        guideState.current = g.state
+        if (g.say) { say(g.say); if (g.arrived) playSound('arrive') }
       }
       // driving along the road the route follows: the marker rides the road, not the GPS noise around it
       if (pr.offRouteM <= 25 && (motion?.speedMs ?? 0) > MOVING_MS) [lat, lng] = pr.ahead[0]
@@ -493,6 +507,14 @@ export default function DriverClient({
     const claimedIds = new Set((claimed ?? []).map((d: { order_id: string }) => d.order_id))
     const open = (ready ?? []).filter((o: { id: string }) => !claimedIds.has(o.id)) as AvailableOrder[]
     setOrders(open)
+    // a new order to take: tone + voice (not while a delivery is in hand: the list is hidden then)
+    const known = seenOrders.current
+    seenOrders.current = new Set(open.map(o => o.id))
+    if (known && !hasDeliveryRef.current && open.some(o => !known.has(o.id))) {
+      playSound('newOrder')
+      setTimeout(() => say('Nuevo pedido disponible.', 'orders'), 1500)
+      if (navigator.vibrate) navigator.vibrate([200, 80, 200])
+    }
     if (!open.length) return
 
     // Zone of each customer: pins live on the delivery row; zones are only
@@ -560,22 +582,19 @@ export default function DriverClient({
     } as ActiveDelivery)
   }, [driverId])
 
+  useEffect(() => { hasDeliveryRef.current = !!delivery }, [delivery])
+
+  // the first touch lets the page make sound and speak afterwards
+  useEffect(() => {
+    window.addEventListener('pointerdown', unlockAudio, { once: true })
+    return () => window.removeEventListener('pointerdown', unlockAudio)
+  }, [])
+
   // ── New-delivery alert (beep + flash when a delivery is assigned) ──
   useEffect(() => {
     const prev = prevDelivery.current
     if (!prev && delivery?.status === 'ready') {
-      try {
-        const ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)()
-        const osc = ctx.createOscillator()
-        const gain = ctx.createGain()
-        osc.connect(gain); gain.connect(ctx.destination)
-        osc.frequency.setValueAtTime(660, ctx.currentTime)
-        osc.frequency.setValueAtTime(990, ctx.currentTime + 0.15)
-        osc.frequency.setValueAtTime(1320, ctx.currentTime + 0.3)
-        gain.gain.setValueAtTime(0.4, ctx.currentTime)
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6)
-        osc.start(ctx.currentTime); osc.stop(ctx.currentTime + 0.6)
-      } catch { /* AudioContext blocked */ }
+      playSound('assigned')
       if (navigator.vibrate) navigator.vibrate([200, 80, 200, 80, 200])
       setNewDeliveryFlash(true)
       const t = setTimeout(() => setNewDeliveryFlash(false), 3000)
@@ -679,6 +698,7 @@ export default function DriverClient({
         .eq('id', delivery.id)
         .eq('driver_id', driverId)
     }
+    playSound('delivered')
     stopNavigation()
     setDelivery(null)
     setCompleting(false)
@@ -714,6 +734,9 @@ export default function DriverClient({
       navRouteRef.current = route
       segHint.current = 0
       offState.current = { off: 0, wrong: 0 }
+      // a new route says "route started"; a recalculated one only says it is ready
+      guideState.current = startGuide(route, reroute)
+      if (reroute) say('Ruta recalculada.')
       setNavRoute(route)
       setNavProgress(routeProgress(route, start, 0))
       setNavMode(true)
@@ -731,6 +754,8 @@ export default function DriverClient({
     navRouteRef.current = null
     segHint.current = 0
     offState.current = { off: 0, wrong: 0 }
+    guideState.current = INITIAL_GUIDE
+    stopSpeaking()
     setNavMode(false)
     setNavRoute(null)
     setNavProgress(null)

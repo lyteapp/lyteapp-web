@@ -8,6 +8,8 @@ import 'mapbox-gl/dist/mapbox-gl.css'
 import { nextMotion, type Motion } from '../../lib/motion'
 import { showEl, startMarkerLoop } from './markerLoop'
 import { DEFAULT_MAP_PREFS, MAP_STYLES, getMapPrefs, subscribeMapPrefs } from '../../lib/mapPrefs'
+import { DEFAULT_SOUND_PREFS, getSoundPrefs, setSoundPrefs, subscribeSoundPrefs } from '../../lib/soundPrefs'
+import { playSound, say, stopSpeaking, unlockAudio } from '../../lib/driverAudio'
 import { onAccent } from '../../lib/accent'
 import SettingsPanel from './SettingsPanel'
 import { ArrowShape, PhotoPointer, PhotoPuck } from './DriverArrow'
@@ -68,6 +70,14 @@ export default function DriverMap({
   const mapRef = useRef<MapRef>(null)
   const [loaded, setLoaded] = useState(false)
   const prefs = useSyncExternalStore(subscribeMapPrefs, getMapPrefs, () => DEFAULT_MAP_PREFS)
+  const sound = useSyncExternalStore(subscribeSoundPrefs, getSoundPrefs, () => DEFAULT_SOUND_PREFS)
+  function toggleGpsSound() {
+    if (sound.gpsSound) { setSoundPrefs({ gpsSound: false }); stopSpeaking(); return }
+    setSoundPrefs({ gpsSound: true })
+    unlockAudio()
+    playSound('on')
+    say('Voz del GPS activada.')
+  }
   const [showSettings, setShowSettings] = useState(false)
   // auto-center off: the map follows the arrow but stops once the driver drags it away
   const [dragged, setDragged] = useState(false)
@@ -263,6 +273,19 @@ export default function DriverMap({
     <div className="dsp-map-fabs">
       <button type="button" className="dsp-map-fab" onClick={() => setShowSettings(true)} aria-label="Ajustes del mapa">
         <svg viewBox="0 0 20 20" fill="currentColor" width="22" height="22"><path fillRule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z" clipRule="evenodd" /></svg>
+      </button>
+      <button
+        type="button"
+        className={`dsp-map-fab${sound.gpsSound ? '' : ' muted'}`}
+        onClick={toggleGpsSound}
+        aria-pressed={!sound.gpsSound}
+        aria-label={sound.gpsSound ? 'Silenciar el GPS' : 'Activar la voz del GPS'}
+      >
+        {sound.gpsSound ? (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="22" height="22"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" /><path d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13" /></svg>
+        ) : (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="22" height="22"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" /><path d="M16 9l5 6M21 9l-5 6" /></svg>
+        )}
       </button>
       {followDriver && !prefs.autoCenter && dragged && (
         <button type="button" className="dsp-map-fab" onClick={() => setDragged(false)} aria-label="Centrar en mi posición">

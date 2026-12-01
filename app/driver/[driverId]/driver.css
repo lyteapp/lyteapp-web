@@ -1641,3 +1641,11 @@
   .dsp-arrow-tile { border-color: #334155; }
   .dsp-arrow-prev { background: #334155; }
 }
+
+/* ── Sound: mute button on the map + test button ── */
+.dsp-map-fab.muted { background: rgba(220,38,38,0.92); }
+.dsp-sound-test {
+  margin-top: 10px; width: 100%; padding: 12px; border-radius: 12px; border: 1.5px solid var(--dsp-accent); background: transparent;
+  color: var(--dsp-accent); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.dsp-sound-test:active { background: color-mix(in srgb, var(--dsp-accent) 10%, transparent); }

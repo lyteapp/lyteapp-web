@@ -4,6 +4,8 @@ import { useSyncExternalStore } from 'react'
 import AccentPicker from './AccentPicker'
 import { ArrowShape, PhotoPointer, PhotoPuck } from './DriverArrow'
 import { ARROWS, DEFAULT_MAP_PREFS, MAP_STYLES, getMapPrefs, setMapPrefs, subscribeMapPrefs } from '../../lib/mapPrefs'
+import { DEFAULT_SOUND_PREFS, getSoundPrefs, setSoundPrefs, subscribeSoundPrefs } from '../../lib/soundPrefs'
+import { say, stopSpeaking, unlockAudio } from '../../lib/driverAudio'
 
 // Everything the driver can adjust: app color, the mark on the map, map type, camera
 export default function SettingsPanel({ accent, storeAccent, usingStoreAccent, onAccentChange, driverAvatar, driverName }: {
@@ -15,6 +17,7 @@ export default function SettingsPanel({ accent, storeAccent, usingStoreAccent, o
   driverName: string
 }) {
   const prefs = useSyncExternalStore(subscribeMapPrefs, getMapPrefs, () => DEFAULT_MAP_PREFS)
+  const sound = useSyncExternalStore(subscribeSoundPrefs, getSoundPrefs, () => DEFAULT_SOUND_PREFS)
   return (
     <>
       <AccentPicker accent={accent} storeAccent={storeAccent} usingStore={usingStoreAccent} onChange={onAccentChange} />
@@ -44,7 +47,45 @@ export default function SettingsPanel({ accent, storeAccent, usingStoreAccent, o
         ))}
       </div>
 
-      <div className="dsp-contact-lbl">Tipo de mapa</div>
+      <div className="dsp-contact-lbl">Sonido</div>
+      <button
+        type="button"
+        className="dsp-map-toggle"
+        role="switch"
+        aria-checked={sound.gpsSound}
+        onClick={() => { if (sound.gpsSound) { setSoundPrefs({ gpsSound: false }); stopSpeaking() } else { setSoundPrefs({ gpsSound: true }); unlockAudio() } }}
+      >
+        <span className="dsp-map-toggle-text">
+          <strong>Voz y avisos del GPS</strong>
+          <span>{sound.gpsSound ? 'Dicta las indicaciones de la ruta y avisa al recalcular y al llegar.' : 'El GPS no emite ningún sonido.'}</span>
+        </span>
+        <span className={`dsp-map-switch${sound.gpsSound ? ' on' : ''}`}><span /></span>
+      </button>
+      <button
+        type="button"
+        className="dsp-map-toggle"
+        role="switch"
+        aria-checked={sound.orderSound}
+        style={{ marginTop: 10 }}
+        onClick={() => { setSoundPrefs({ orderSound: !sound.orderSound }); unlockAudio() }}
+      >
+        <span className="dsp-map-toggle-text">
+          <strong>Avisos de pedidos</strong>
+          <span>Suena cuando llega un pedido por tomar, te asignan uno o entregas.</span>
+        </span>
+        <span className={`dsp-map-switch${sound.orderSound ? ' on' : ''}`}><span /></span>
+      </button>
+      {sound.gpsSound && (
+        <button
+          type="button"
+          className="dsp-sound-test"
+          onClick={() => { unlockAudio(); say('Así se escuchan las indicaciones. En 200 metros, gira a la derecha.') }}
+        >
+          Probar la voz
+        </button>
+      )}
+
+      <div className="dsp-contact-lbl" style={{ marginTop: 18 }}>Tipo de mapa</div>
       <div className="dsp-map-styles">
         {MAP_STYLES.map(s => (
           <button

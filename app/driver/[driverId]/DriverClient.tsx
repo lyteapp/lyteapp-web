@@ -32,6 +32,9 @@ type AvailableOrder = {
   payment_method: string | null
   total: number
   created_at: string
+  // Customer's delivery zone, resolved on the server from their pin
+  zone?: { name: string; fee: number; color: string } | null
+  hasLocation?: boolean
 }
 
 type GpsStatus  = 'requesting' | 'active' | 'error' | 'stopped'
@@ -452,7 +455,33 @@ export default function DriverClient({
         .not('driver_id', 'is', null),
     ])
     const claimedIds = new Set((claimed ?? []).map((d: { order_id: string }) => d.order_id))
-    setOrders((ready ?? []).filter((o: { id: string }) => !claimedIds.has(o.id)) as AvailableOrder[])
+    const open = (ready ?? []).filter((o: { id: string }) => !claimedIds.has(o.id)) as AvailableOrder[]
+    setOrders(open)
+    if (!open.length) return
+
+    // Zone of each customer: pins live on the delivery row; zones are only
+    // readable server-side, so resolve them in one batch call.
+    const { data: pins } = await supabase.from('deliveries')
+      .select('order_id,customer_lat,customer_lng')
+      .in('order_id', open.map(o => o.id))
+      .not('status', 'eq', 'cancelled')
+    const points = (pins ?? [])
+      .filter((p: { customer_lat: number | null; customer_lng: number | null }) => p.customer_lat != null && p.customer_lng != null)
+      .map((p: { order_id: string; customer_lat: number; customer_lng: number }) => ({ id: p.order_id, lat: p.customer_lat, lng: p.customer_lng }))
+    if (!points.length) {
+      setOrders(open.map(o => ({ ...o, zone: null, hasLocation: false })))
+      return
+    }
+    const res = await fetch('/api/zone-for-delivery', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storeId, points }),
+    }).catch(() => null)
+    if (!res?.ok) return // keep the cards without zone rather than blocking them
+    const json = await res.json().catch(() => null) as { zones?: Record<string, AvailableOrder['zone']> } | null
+    const zones = json?.zones ?? {}
+    const located = new Set(points.map((p: { id: string }) => p.id))
+    setOrders(open.map(o => ({ ...o, zone: zones[o.id] ?? null, hasLocation: located.has(o.id) })))
   }, [storeId])
 
   // ── Load active delivery ──────────────────────────────────────────
@@ -1061,6 +1090,17 @@ export default function DriverClient({
                   <div className="dsp-order-meta">
                     {order.total > 0 && <span>${Number(order.total).toFixed(2)}</span>}
                     {order.payment_method && <span>{order.payment_method}</span>}
+                  </div>
+                )}
+                {order.zone ? (
+                  <div className="dsp-order-zone">
+                    <span className="dsp-order-zone-dot" style={{ background: order.zone.color || '#7C3AED' }} />
+                    <span className="dsp-order-zone-name">Zona {order.zone.name}</span>
+                    <span className="dsp-order-zone-fee">${Number(order.zone.fee).toFixed(2)}</span>
+                  </div>
+                ) : order.hasLocation !== undefined && (
+                  <div className="dsp-order-zone none">
+                    {order.hasLocation ? 'Fuera de las zonas de entrega' : 'El cliente no compartió su ubicación'}
                   </div>
                 )}
                 <button

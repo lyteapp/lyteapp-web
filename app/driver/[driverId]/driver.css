@@ -685,6 +685,23 @@
 
 .dsp-order-meta span:first-child::before { content: none; }
 
+.dsp-order-zone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  font-size: 13px;
+  color: #0F172A;
+}
+.dsp-order-zone-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.dsp-order-zone-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsp-order-zone-fee { font-weight: 800; }
+.dsp-order-zone.none { color: #94A3B8; font-weight: 500; }
+
 .dsp-btn-claim {
   width: 100%;
   padding: 14px;
@@ -1319,6 +1336,8 @@
   .dsp-order-notes          { color: #94A3B8; }
   .dsp-order-meta           { color: #94A3B8; }
   .dsp-order-meta span::before { color: #475569; }
+  .dsp-order-zone           { background: #0F172A; border-color: #334155; color: #F1F5F9; }
+  .dsp-order-zone.none      { color: #64748B; }
 
   /* GPS bar */
   .dsp-gps-bar              { background: #1E293B; border-top-color: #334155; }

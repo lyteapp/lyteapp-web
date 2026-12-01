@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 import DriverClient from './DriverClient'
+import { storeAccentOf } from '../../lib/accent'
 import './driver.css'
 
 export const dynamic = 'force-dynamic'
@@ -18,16 +19,17 @@ export async function generateMetadata(
   const { driverId } = await params
   const { data } = await supa
     .from('delivery_drivers')
-    .select('name, stores(name)')
+    .select('name, stores(name, brand_color, template_config)')
     .eq('id', driverId)
     .maybeSingle()
   if (!data) return { title: 'Despachador' }
   const store = (data.stores as unknown as { name: string } | null)?.name ?? ''
+  const accent = storeAccentOf(data.stores as unknown as Parameters<typeof storeAccentOf>[0])
   const title = `${data.name} · Despachos`
   return {
     title,
     manifest: `/api/driver-manifest/${driverId}`,
-    themeColor: '#7C3AED',
+    themeColor: accent,
     appleWebApp: {
       capable: true,
       title: data.name,
@@ -40,7 +42,7 @@ export async function generateMetadata(
     other: {
       'mobile-web-app-capable': 'yes',
       'application-name': data.name,
-      'msapplication-TileColor': '#7C3AED',
+      'msapplication-TileColor': accent,
       'store-name': store,
     },
   }
@@ -53,7 +55,7 @@ export default async function DriverPage(
 
   const { data: driver } = await supa
     .from('delivery_drivers')
-    .select('id, name, store_id, is_active, avatar_url, stores(name, logo_url)')
+    .select('id, name, store_id, is_active, avatar_url, stores(name, logo_url, brand_color, template_config)')
     .eq('id', driverId)
     .maybeSingle()
 
@@ -89,6 +91,7 @@ export default async function DriverPage(
       storeId={driver.store_id}
       storeName={(driver.stores as unknown as { name: string; logo_url: string | null } | null)?.name ?? ''}
       storeLogo={(driver.stores as unknown as { name: string; logo_url: string | null } | null)?.logo_url ?? null}
+      storeAccent={storeAccentOf(driver.stores as unknown as Parameters<typeof storeAccentOf>[0])}
       initialDelivery={flatDelivery as ActiveDelivery | null}
       mapboxToken={process.env.NEXT_PUBLIC_MAPBOX_TOKEN ?? ''}
     />

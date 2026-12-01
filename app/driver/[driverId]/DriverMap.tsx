@@ -6,6 +6,8 @@ import type { MapRef } from 'react-map-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
 import { angleDelta } from '../../lib/heading'
 import { MAP_STYLES, loadMapPrefs, saveMapPrefs, type MapPrefs } from '../../lib/mapPrefs'
+import { onAccent } from '../../lib/accent'
+import AccentPicker from './AccentPicker'
 
 function calcBearing([lat1, lng1]: [number, number], [lat2, lng2]: [number, number]): number {
   const dLng = (lng2 - lng1) * Math.PI / 180
@@ -46,12 +48,17 @@ interface Props {
   followDriver?: boolean
   heading?: number | null
   mapboxToken: string
+  accent: string
+  storeAccent: string
+  usingStoreAccent: boolean
+  onAccentChange: (hex: string | null) => void
 }
 
 export default function DriverMap({
   customerLat, customerLng, customerName,
   driverLat, driverLng,
   routeCoords, followDriver, heading, mapboxToken,
+  accent, storeAccent, usingStoreAccent, onAccentChange,
 }: Props) {
   const mapRef = useRef<MapRef>(null)
   const [loaded, setLoaded] = useState(false)
@@ -213,7 +220,7 @@ export default function DriverMap({
           <Layer
             id="route-line"
             type="line"
-            paint={{ 'line-color': '#7C3AED', 'line-width': 6, 'line-opacity': 1 }}
+            paint={{ 'line-color': accent, 'line-width': 6, 'line-opacity': 1 }}
             layout={{ 'line-cap': 'round', 'line-join': 'round' }}
           />
         </Source>
@@ -223,12 +230,12 @@ export default function DriverMap({
       <Marker longitude={customerLng} latitude={customerLat} anchor="bottom">
         <div style={{
           width: 44, height: 44, borderRadius: '50%',
-          background: '#7C3AED', border: '3px solid white',
+          background: accent, border: '3px solid white',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          boxShadow: '0 4px 16px rgba(124,58,237,0.5)',
+          boxShadow: `0 4px 16px ${accent}80`,
           cursor: 'default',
         }}>
-          <svg viewBox="0 0 20 20" fill="white" width={20} height={20}>
+          <svg viewBox="0 0 20 20" fill={onAccent(accent)} width={20} height={20}>
             <path fillRule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" clipRule="evenodd"/>
           </svg>
         </div>
@@ -290,6 +297,7 @@ export default function DriverMap({
             </button>
           </div>
           <div className="dsp-day-body">
+            <AccentPicker accent={accent} storeAccent={storeAccent} usingStore={usingStoreAccent} onChange={onAccentChange} />
             <div className="dsp-contact-lbl">Tipo de mapa</div>
             <div className="dsp-map-styles">
               {MAP_STYLES.map(s => (

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react'
 import dynamic from 'next/dynamic'
 import { supabase } from '../../lib/supabase'
 import type { ActiveDelivery } from './page'
@@ -9,10 +9,12 @@ import { compassFromEvent, courseFromFixes, smoothAngle, MOVING_MS, type Fix } f
 import { filterFix, type GpsFilterState } from '../../lib/gpsFilter'
 import { whatsappLink } from '../../lib/phone'
 import SlideToConfirm from './SlideToConfirm'
+import AccentPicker from './AccentPicker'
+import { getAccentPref, onAccent, setAccentPref, subscribeAccent } from '../../lib/accent'
 
 const DriverMap = dynamic(() => import('./DriverMap'), { ssr: false, loading: () => (
   <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#E8EEF4' }}>
-    <div style={{ width: 22, height: 22, borderRadius: '50%', border: '3px solid rgba(124,58,237,0.15)', borderTopColor: '#7C3AED', animation: 'spin 0.8s linear infinite' }} />
+    <div style={{ width: 22, height: 22, borderRadius: '50%', border: '3px solid color-mix(in srgb, var(--dsp-accent) 15%, transparent)', borderTopColor: 'var(--dsp-accent)', animation: 'spin 0.8s linear infinite' }} />
   </div>
 ) })
 
@@ -23,6 +25,8 @@ type Props = {
   storeId: string
   storeName: string
   storeLogo: string | null
+  /** the store's own accent color */
+  storeAccent: string
   initialDelivery: ActiveDelivery | null
   mapboxToken: string
 }
@@ -56,7 +60,7 @@ function fmtEta(s: number): string {
 }
 
 function NavArrow({ modifier }: { modifier: string }) {
-  const style = { color: 'white', width: 28, height: 28 }
+  const style = { color: 'var(--dsp-on-accent)', width: 28, height: 28 }
   if (modifier === 'arrive') return (
     <svg {...style} viewBox="0 0 24 24" fill="currentColor">
       <path fillRule="evenodd" d="M11.54 22.351l.07.04.028.016a.76.76 0 00.723 0l.028-.015.07-.041a16.975 16.975 0 001.144-.742 19.58 19.58 0 002.683-2.282c1.944-1.99 3.963-4.98 3.963-8.827a8.25 8.25 0 00-16.5 0c0 3.846 2.02 6.837 3.963 8.827a19.58 19.58 0 002.682 2.282 16.975 16.975 0 001.145.742zM12 13.5a3 3 0 100-6 3 3 0 000 6z" clipRule="evenodd"/>
@@ -115,9 +119,13 @@ const money = (n: number, currency: string) =>
   `${currency === 'EUR' ? '€' : '$'}${n.toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 export default function DriverClient({
-  driverId, driverName, driverAvatar, storeId, storeName, storeLogo,
+  driverId, driverName, driverAvatar, storeId, storeName, storeLogo, storeAccent,
   initialDelivery, mapboxToken,
 }: Props) {
+  // the store's color unless the driver picked another one (kept on this phone)
+  const accentPref = useSyncExternalStore(subscribeAccent, getAccentPref, () => null)
+  const accent = accentPref ?? storeAccent
+  const [showSettings, setShowSettings] = useState(false)
   const [delivery, setDelivery]         = useState<ActiveDelivery | null>(initialDelivery)
   const [completing, setCompleting]     = useState(false)
   const [confirmFor, setConfirmFor]     = useState<string | null>(null)
@@ -735,7 +743,10 @@ export default function DriverClient({
   const currentStep = navProgress?.next ?? null
 
   return (
-    <div className={`dsp-root${focus ? ' dsp-root--focus' : ''}`}>
+    <div
+      className={`dsp-root${focus ? ' dsp-root--focus' : ''}`}
+      style={{ '--dsp-accent': accent, '--dsp-on-accent': onAccent(accent) } as React.CSSProperties}
+    >
 
       {/* Header */}
       <div className={`dsp-header${focus ? ' dsp-header--focus' : ''}`}>
@@ -763,6 +774,11 @@ export default function DriverClient({
                   ? <span className="dsp-badge-offline">Sin GPS</span>
                   : <span className="dsp-badge-offline">offline</span>
             }
+            {!focus && (
+              <button type="button" className="dsp-header-gear" onClick={() => setShowSettings(true)} aria-label="Ajustes">
+                <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18"><path fillRule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z" clipRule="evenodd" /></svg>
+              </button>
+            )}
             {focus && (
               <button type="button" className="dsp-header-earn" onClick={() => { setShowDay(true); loadDay() }} aria-label="Ganancias de hoy">
                 <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18"><path d="M2 6a2 2 0 012-2h12a2 2 0 012 2v1H2V6zm0 3h16v5a2 2 0 01-2 2H4a2 2 0 01-2-2V9zm11 2a1 1 0 100 2h2a1 1 0 100-2h-2z" /></svg>
@@ -781,6 +797,24 @@ export default function DriverClient({
           </button>
         )}
       </div>
+
+      {/* Settings (idle screen; during a delivery the map has its own gear) */}
+      {showSettings && (
+        <div className="dsp-day-overlay" onClick={() => setShowSettings(false)}>
+          <div className="dsp-day-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label="Ajustes">
+            <div className="dsp-day-grip" />
+            <div className="dsp-day-head">
+              <div className="dsp-day-title">Ajustes</div>
+              <button className="dsp-day-close" onClick={() => setShowSettings(false)} aria-label="Cerrar">
+                <svg viewBox="0 0 20 20" fill="currentColor"><path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" /></svg>
+              </button>
+            </div>
+            <div className="dsp-day-body">
+              <AccentPicker accent={accent} storeAccent={storeAccent} usingStore={accentPref == null} onChange={setAccentPref} />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Second step before closing the order: the customer's data disappears from the screen */}
       {delivery && confirmFor === delivery.id && (
@@ -990,6 +1024,10 @@ export default function DriverClient({
                   followDriver={navMode}
                   heading={heading}
                   mapboxToken={mapboxToken}
+                  accent={accent}
+                  storeAccent={storeAccent}
+                  usingStoreAccent={accentPref == null}
+                  onAccentChange={setAccentPref}
                 />
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: 8, color: '#94A3B8' }}>
@@ -1043,7 +1081,7 @@ export default function DriverClient({
                     {delivery.order_payment_method && <span className="dsp-dock-chip cap">{delivery.order_payment_method}</span>}
                     {delivery.zone_fee != null && (
                       <span className="dsp-dock-chip">
-                        <span className="dsp-dock-dot" style={{ background: delivery.zone_color ?? '#7C3AED' }} />
+                        <span className="dsp-dock-dot" style={{ background: delivery.zone_color ?? 'var(--dsp-accent)' }} />
                         {delivery.zone_name ?? 'Zona'} ${Number(delivery.zone_fee).toFixed(2)}
                       </span>
                     )}
@@ -1147,7 +1185,7 @@ export default function DriverClient({
                 )}
                 {order.zone ? (
                   <div className="dsp-order-zone">
-                    <span className="dsp-order-zone-dot" style={{ background: order.zone.color || '#7C3AED' }} />
+                    <span className="dsp-order-zone-dot" style={{ background: order.zone.color || 'var(--dsp-accent)' }} />
                     <span className="dsp-order-zone-name">Zona {order.zone.name}</span>
                     <span className="dsp-order-zone-fee">${Number(order.zone.fee).toFixed(2)}</span>
                   </div>

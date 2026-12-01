@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { storeAccentOf } from '../../../lib/accent'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,12 +18,13 @@ export async function GET(
 
   const { data: driver } = await supa
     .from('delivery_drivers')
-    .select('name, stores(name)')
+    .select('name, stores(name, brand_color, template_config)')
     .eq('id', driverId)
     .maybeSingle()
 
   const driverName = driver?.name ?? 'Despachador'
   const storeName  = (driver?.stores as unknown as { name: string } | null)?.name ?? ''
+  const accent     = storeAccentOf(driver?.stores as unknown as Parameters<typeof storeAccentOf>[0])
 
   const manifest = {
     name:             `${driverName} · Despachos`,
@@ -33,7 +35,7 @@ export async function GET(
     display:          'standalone',
     orientation:      'portrait-primary',
     background_color: '#F1F5F9',
-    theme_color:      '#7C3AED',
+    theme_color:      accent,
     categories:       ['productivity', 'business'],
     icons: [
       {

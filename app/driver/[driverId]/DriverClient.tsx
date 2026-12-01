@@ -811,8 +811,10 @@ export default function DriverClient({
         const hi = `Hola ${delivery.customer_name}, soy ${driverName} de ${storeName}.`
         const quick = [
           { label: 'Ya voy en camino', text: `${hi} Ya voy en camino con tu pedido.` },
+          { label: 'Ya estoy llegando', text: `${hi} Ya estoy llegando con su pedido, gracias por la espera.` },
           { label: 'Ya llegué', text: `${hi} Ya llegué con tu pedido, ¿puedes salir a recibirlo?` },
           { label: 'No encuentro la dirección', text: `${hi} No encuentro la dirección, ¿me ayudas con una referencia?` },
+          { label: 'Pedir edificio, urbanización o casa', text: `${hi} ¿Me indica por favor el nombre del edificio, urbanización, casa o familia?` },
         ]
         const chat = whatsappLink(phone)
         return (

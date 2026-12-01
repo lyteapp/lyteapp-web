@@ -25,9 +25,24 @@ type DeliveryRow = {
 
 type ZoneRow = { id: string; name: string | null; center_lat: number; center_lng: number; radius_m: number }
 type AllOrder = { id: string; created_at: string; status: string; customer_lat: number | null; customer_lng: number | null }
-type OrderItem = { product_id: string | null; product_name: string; quantity: number; unit_price: number; modifiers: unknown }
+type SelectedOptions = { variables?: Record<string, string[] | string>; color?: string; additionals?: { name?: string }[] }
+type OrderItem = { product_id: string | null; product_name: string; quantity: number; subtotal: number; selected_options: SelectedOptions | null }
 type ProductMeta = { id: string; name: string; is_active: boolean; category_id: string | null; category_ids?: string[] }
 type CategoryMeta = { id: string; name: string }
+
+// The API returns at most 1000 rows per request, and a long `.in()` list breaks the
+// request URL: read every page, and ask for orders in small groups.
+type Page<T> = PromiseLike<{ data: T[] | null; error: unknown }>
+async function fetchAll<T>(page: (from: number, to: number) => Page<T>): Promise<{ rows: T[]; failed: boolean }> {
+  const rows: T[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await page(from, from + 999)
+    if (error) return { rows, failed: true }
+    rows.push(...(data ?? []))
+    if (!data || data.length < 1000) break
+  }
+  return { rows, failed: false }
+}
 
 // ── Status constants ──
 const STATUS_LABELS: Record<string, string> = { pending: 'Pendiente', preparing: 'Cocina', ready: 'Listo', picked_up: 'En camino', delivered: 'Entregado', cancelled: 'Cancelado' }
@@ -209,6 +224,7 @@ export default function AnaliticsPage() {
 
   // Products
   const [orderItems, setOrderItems]     = useState<OrderItem[]>([])
+  const [itemsFailed, setItemsFailed]   = useState(false)
   const [allProducts, setAllProducts]   = useState<ProductMeta[]>([])
   const [allCategories, setAllCategories] = useState<CategoryMeta[]>([])
 
@@ -241,12 +257,14 @@ export default function AnaliticsPage() {
 
   const loadOpsData = useCallback(async (sid: string, from: Date, to: Date) => {
     const [ordersRes, zonesRes, productsRes, categoriesRes] = await Promise.all([
-      supabase
+      fetchAll<AllOrder>((a, b) => supabase
         .from('orders')
         .select('id,created_at,status,customer_lat,customer_lng')
         .eq('store_id', sid)
         .gte('created_at', sod(from).toISOString())
-        .lte('created_at', eod(to).toISOString()),
+        .lte('created_at', eod(to).toISOString())
+        .order('id')
+        .range(a, b)),
       supabase
         .from('delivery_zones')
         .select('id,name,center_lat,center_lng,radius_m')
@@ -260,7 +278,7 @@ export default function AnaliticsPage() {
         .select('id,name')
         .eq('store_id', sid),
     ])
-    const orders = (ordersRes.data ?? []) as AllOrder[]
+    const orders = ordersRes.rows
     setAllOrders(orders)
     setZonesData((zonesRes.data ?? []) as ZoneRow[])
     const products = (productsRes.data ?? []) as ProductMeta[]
@@ -279,15 +297,16 @@ export default function AnaliticsPage() {
     setAllProducts(products.map(p => ({ ...p, category_ids: catIdsByProduct[p.id] ?? (p.category_id ? [p.category_id] : []) })))
 
     const activeOrderIds = orders.filter(o => o.status !== 'cancelled').map(o => o.id)
-    if (activeOrderIds.length > 0) {
-      const { data } = await supabase
-        .from('order_items')
-        .select('product_id,product_name,quantity,unit_price,modifiers')
-        .in('order_id', activeOrderIds)
-      setOrderItems((data ?? []) as OrderItem[])
-    } else {
-      setOrderItems([])
-    }
+    const groups: string[][] = []
+    for (let i = 0; i < activeOrderIds.length; i += 100) groups.push(activeOrderIds.slice(i, i + 100))
+    const itemResults = await Promise.all(groups.map(ids => fetchAll<OrderItem>((a, b) => supabase
+      .from('order_items')
+      .select('product_id,product_name,quantity,subtotal,selected_options')
+      .in('order_id', ids)
+      .order('id')
+      .range(a, b))))
+    setOrderItems(itemResults.flatMap(r => r.rows))
+    setItemsFailed(ordersRes.failed || itemResults.some(r => r.failed))
   }, [])
 
   const loadDeliveries = useCallback(async (sid: string, from: string, to: string) => {
@@ -449,7 +468,7 @@ export default function AnaliticsPage() {
       const key = item.product_id ?? `name:${item.product_name}`
       if (!map[key]) map[key] = { name: item.product_name, qty: 0, revenue: 0 }
       map[key].qty += item.quantity
-      map[key].revenue += Number(item.unit_price) * item.quantity
+      map[key].revenue += Number(item.subtotal)
     })
     return Object.entries(map)
       .map(([id, product]) => ({ id, ...product }))
@@ -482,14 +501,19 @@ export default function AnaliticsPage() {
   }, [orderItems, allProducts])
 
   const topModifiers = useMemo(() => {
+    // What customers pick on top of the product: each choice of an option group, extras and colors
     const map: Record<string, number> = {}
+    const add = (name: string, qty: number) => { map[name] = (map[name] ?? 0) + qty }
     orderItems.forEach(item => {
-      const mods = item.modifiers
-      if (!mods || !Array.isArray(mods)) return
-      ;(mods as Record<string, unknown>[]).forEach(m => {
-        const name = typeof m === 'string' ? m : (m?.name as string | undefined)
-        if (name) map[name] = (map[name] ?? 0) + item.quantity
-      })
+      const o = item.selected_options
+      if (!o) return
+      for (const [group, picked] of Object.entries(o.variables ?? {})) {
+        for (const choice of Array.isArray(picked) ? picked : [picked]) {
+          if (typeof choice === 'string' && choice.trim()) add(`${choice.trim()} · ${group.trim()}`, item.quantity)
+        }
+      }
+      for (const a of o.additionals ?? []) if (a?.name?.trim()) add(a.name.trim(), item.quantity)
+      if (o.color?.trim()) add(`Color ${o.color.trim()}`, item.quantity)
     })
     return Object.entries(map).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 10)
   }, [orderItems])
@@ -505,7 +529,7 @@ export default function AnaliticsPage() {
     const catRevenue: Record<string, number> = {}
     orderItems.forEach(item => {
       const catIds = item.product_id ? productCatMap[item.product_id] : undefined
-      const amount = Number(item.unit_price) * item.quantity
+      const amount = Number(item.subtotal)
       if (!catIds || catIds.length === 0) {
         catRevenue['__none__'] = (catRevenue['__none__'] ?? 0) + amount
       } else {
@@ -857,6 +881,11 @@ export default function AnaliticsPage() {
       {/* ── PRODUCTOS TAB ── */}
       {activeTab === 'productos' && (
         <div className="dh-card" style={{ padding: '20px 24px' }}>
+          {itemsFailed && (
+            <div style={{ background: '#FEF2F2', border: '1px solid #FECACA', color: '#B91C1C', borderRadius: 10, padding: '10px 14px', fontSize: 12.5, fontWeight: 600, marginBottom: 16 }}>
+              No se pudieron cargar todas las ventas por producto, así que estas cantidades pueden estar incompletas. Recarga la página para intentar de nuevo.
+            </div>
+          )}
           {productSales.length === 0 ? (
             <div className="an-empty">No hay productos registrados</div>
           ) : (

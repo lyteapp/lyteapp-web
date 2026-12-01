@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import Map, { Marker, Source, Layer, NavigationControl } from 'react-map-gl'
 import type { MapRef } from 'react-map-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
+import { angleDelta } from '../../lib/heading'
 
 function calcBearing([lat1, lng1]: [number, number], [lat2, lng2]: [number, number]): number {
   const dLng = (lng2 - lng1) * Math.PI / 180
@@ -22,14 +23,16 @@ function haversine([lat1, lng1]: [number, number], [lat2, lng2]: [number, number
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
-function routeBearing(driverPos: [number, number], coords: [number, number][]): number {
+function routeBearing(driverPos: [number, number], coords: [number, number][]): number | null {
   let minD = Infinity, idx = 0
   for (let i = 0; i < coords.length; i++) {
     const d = haversine(driverPos, coords[i])
     if (d < minD) { minD = d; idx = i }
   }
-  const next = Math.min(idx + 3, coords.length - 1)
-  return next === idx ? 0 : calcBearing(coords[idx], coords[next])
+  // look ~30 m down the road: neighbouring vertices are metres apart and give a shaky angle
+  let j = idx, ahead = 0
+  while (j < coords.length - 1 && ahead < 30) { ahead += haversine(coords[j], coords[j + 1]); j++ }
+  return j === idx ? null : calcBearing(coords[idx], coords[j])
 }
 
 interface Props {
@@ -51,7 +54,25 @@ export default function DriverMap({
 }: Props) {
   const mapRef = useRef<MapRef>(null)
   const [loaded, setLoaded] = useState(false)
-  const [mapBearing, setMapBearing] = useState(0)
+
+  // ── Arrow heading: eased the short way round (359° → 1° is 2°, not 358°) ──
+  // The angle is unbounded; Mapbox keeps the marker aligned with the map.
+  const shownRef = useRef<number | null>(null)
+  const [shownHeading, setShownHeading] = useState(0)
+  useEffect(() => {
+    if (heading == null) return
+    let raf = 0
+    const tick = () => {
+      const cur = shownRef.current ?? heading
+      const d = angleDelta(cur, heading)
+      const next = Math.abs(d) < 0.5 ? cur + d : cur + d * 0.25
+      shownRef.current = next
+      setShownHeading(next)
+      if (Math.abs(d) >= 0.5) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [heading])
 
   // ── Smooth marker position interpolation ────────────────────────
   // When GPS fires (every 1-3 s), animate the marker from its current
@@ -93,10 +114,10 @@ export default function DriverMap({
   useEffect(() => {
     if (!loaded || !mapRef.current || !followDriver || !driverLat || !driverLng) return
     const driverPos: [number, number] = [driverLat, driverLng]
-    const bearing = routeCoords && routeCoords.length > 2 ? routeBearing(driverPos, routeCoords) : 0
+    const bearing = routeCoords && routeCoords.length > 2 ? routeBearing(driverPos, routeCoords) : null
     mapRef.current.easeTo({
       center: [driverLng, driverLat],
-      zoom: 18, pitch: 60, bearing,
+      zoom: 18, pitch: 60, bearing: bearing ?? mapRef.current.getBearing(),
       duration: 1000,
     })
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -143,7 +164,6 @@ export default function DriverMap({
       dragRotate={false}
       attributionControl={false}
       onLoad={() => setLoaded(true)}
-      onMove={e => setMapBearing(e.viewState.bearing)}
     >
       <NavigationControl position="top-right" showCompass={false} />
 
@@ -182,10 +202,8 @@ export default function DriverMap({
 
       {/* Driver arrow — rendered at smoothed position */}
       {smoothPos && (
-        <Marker longitude={smoothPos[1]} latitude={smoothPos[0]} anchor="center">
+        <Marker longitude={smoothPos[1]} latitude={smoothPos[0]} anchor="center" rotation={shownHeading} rotationAlignment="map" pitchAlignment="viewport">
           <div style={{
-            transform: `rotate(${((heading ?? 0) - mapBearing + 360) % 360}deg)`,
-            transition: 'transform 0.4s ease-out',
             filter: 'drop-shadow(0 3px 6px rgba(0,0,0,0.4))',
             width: 36, height: 45,
             display: 'flex', alignItems: 'center', justifyContent: 'center',

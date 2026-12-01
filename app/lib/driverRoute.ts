@@ -3,6 +3,8 @@
 // punishing the driver with a maze of turns, and follows the driver along it.
 // Pure functions (the network call takes a fetch to use), so they can be tested.
 
+import { angleDelta, wrap360 } from './heading'
+
 export type LatLng = [number, number] // [lat, lng]
 
 export type NavStep = {
@@ -244,5 +246,43 @@ export function routeProgress(route: NavRoute, pos: LatLng, hintSeg = 0): NavPro
 
 /** The driver is off the road the route follows (allowing for how rough the GPS fix is) */
 export function isOffRoute(offRouteM: number, accuracyM: number | null): boolean {
-  return offRouteM > Math.max(45, (accuracyM ?? 0) * 1.5)
+  return offRouteM > Math.max(35, (accuracyM ?? 0) * 1.5)
+}
+
+/** Direction the route runs at the driver's spot (looking ~15 m ahead), in degrees */
+export function routeDirection(route: NavRoute, segIdx: number): number | null {
+  const a = route.coords[segIdx]
+  let j = segIdx + 1
+  while (j < route.coords.length - 1 && route.cum[j] - route.cum[segIdx] < 15) j++
+  const b = route.coords[j]
+  if (!a || !b || haversineM(a, b) < 3) return null
+  const kx = Math.cos(a[0] * Math.PI / 180) * 111320
+  return wrap360(Math.atan2((b[1] - a[1]) * kx, (b[0] - a[0]) * 110574) * 180 / Math.PI)
+}
+
+const WRONG_WAY_DEG = 120
+const WRONG_WAY_MS = 2.5
+
+/** Driving back along the route: the line is the same road, so distance alone never says so */
+export function isWrongWay(route: NavRoute, pr: NavProgress, courseDeg: number | null, speedMs: number | null): boolean {
+  if (courseDeg == null || speedMs == null || speedMs < WRONG_WAY_MS) return false
+  // the route itself asks for a U-turn here: heading back is expected
+  if (route.steps.some(s => s.modifier === 'uturn' && Math.abs(s.atM - pr.distAlongM) < 80)) return false
+  const dir = routeDirection(route, pr.segIdx)
+  return dir != null && Math.abs(angleDelta(dir, courseDeg)) > WRONG_WAY_DEG
+}
+
+export type OffRouteState = { off: number; wrong: number }
+export const OFF_ROUTE_FIXES = 3
+export const WRONG_WAY_FIXES = 4
+
+/** One GPS fix in: how many in a row are off the road / going the wrong way, and whether to draw a new route */
+export function trackOffRoute(
+  prev: OffRouteState, route: NavRoute, pr: NavProgress,
+  fix: { accuracyM: number | null; courseDeg: number | null; speedMs: number | null },
+): OffRouteState & { reroute: boolean } {
+  if (pr.arrived) return { off: 0, wrong: 0, reroute: false }
+  const off = isOffRoute(pr.offRouteM, fix.accuracyM) ? prev.off + 1 : 0
+  const wrong = isWrongWay(route, pr, fix.courseDeg, fix.speedMs) ? prev.wrong + 1 : 0
+  return { off, wrong, reroute: off >= OFF_ROUTE_FIXES || wrong >= WRONG_WAY_FIXES }
 }

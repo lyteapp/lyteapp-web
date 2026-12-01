@@ -4,7 +4,8 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import dynamic from 'next/dynamic'
 import { supabase } from '../../lib/supabase'
 import type { ActiveDelivery } from './page'
-import { fetchBestRoute, isOffRoute, routeProgress, type NavRoute, type NavProgress } from '../../lib/driverRoute'
+import { fetchBestRoute, routeProgress, trackOffRoute, type NavRoute, type NavProgress, type OffRouteState } from '../../lib/driverRoute'
+import { compassFromEvent, courseFromFixes, smoothAngle, MOVING_MS, type Fix } from '../../lib/heading'
 import { whatsappLink } from '../../lib/phone'
 
 const DriverMap = dynamic(() => import('./DriverMap'), { ssr: false, loading: () => (
@@ -121,7 +122,6 @@ export default function DriverClient({
   const [lastUpdate, setLastUpdate]     = useState<Date | null>(null)
   const [driverPos, setDriverPos]       = useState<[number, number] | null>(null)
   const [heading, setHeading]           = useState<number | null>(null)
-  const [compassActive, setCompassActive] = useState(false)
   const [installState, setInstallState] = useState<InstallState>('hidden')
   const [showIosHint, setShowIosHint]   = useState(false)
   const installPrompt = useRef<BeforeInstallPromptEvent | null>(null)
@@ -151,35 +151,48 @@ export default function DriverClient({
   // following the driver along the route (read from GPS callbacks, so refs)
   const navRouteRef         = useRef<NavRoute | null>(null)
   const segHint             = useRef(0)
-  const offCount            = useRef(0)
+  const offState            = useRef<OffRouteState>({ off: 0, wrong: 0 })
+  const rerouting           = useRef(false)
   const lastReroute         = useRef(0)
   const gpsCourse            = useRef<{ heading: number; at: number } | null>(null)
-  const rerouteRef           = useRef<() => void>(() => {})
+  const compassHdg           = useRef<number | null>(null)
+  const lastFix              = useRef<Fix | null>(null)
+  const rerouteRef           = useRef<(from: [number, number]) => void>(() => {})
   const storeOrdersChannel  = useRef<ReturnType<typeof supabase.channel> | null>(null)
 
   // ── Compass ───────────────────────────────────────────────────────
+  // The arrow follows the GPS course while the vehicle moves (the compass is
+  // noise in a holder and on the move); the compass only turns it when still.
+  const applyHeading = useCallback(() => {
+    const c = gpsCourse.current
+    const moving = !!c && Date.now() - c.at < 4000
+    const target = moving ? c!.heading : compassHdg.current
+    if (target == null) return
+    setHeading(h => smoothAngle(h, target, moving ? 0.6 : 0.3, 2))
+  }, [])
+
   function initCompass() {
     if (compassOff.current) return
 
     type DOEC = typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> }
 
     const handler = (e: DeviceOrientationEvent) => {
-      const webkit = (e as DeviceOrientationEvent & { webkitCompassHeading?: number }).webkitCompassHeading
-      if (webkit != null && !Number.isNaN(webkit)) {
-        setHeading(webkit)
-        setCompassActive(true)
-      } else if (e.alpha != null && !Number.isNaN(e.alpha)) {
-        setHeading((360 - e.alpha + 360) % 360)
-        setCompassActive(true)
-      }
+      const h = compassFromEvent({
+        alpha: e.alpha, beta: e.beta, gamma: e.gamma, absolute: e.absolute,
+        webkitCompassHeading: (e as DeviceOrientationEvent & { webkitCompassHeading?: number }).webkitCompassHeading,
+      })
+      if (h == null) return
+      compassHdg.current = smoothAngle(compassHdg.current, h, 0.25, 1)
+      applyHeading()
     }
 
+    // Android fires a relative `deviceorientation` next to the absolute one:
+    // listening to both made the arrow flip between two headings
+    const evt = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation'
     const attach = () => {
-      window.addEventListener('deviceorientationabsolute', handler as EventListener, true)
-      window.addEventListener('deviceorientation', handler as EventListener, true)
+      window.addEventListener(evt, handler as EventListener, true)
       compassOff.current = () => {
-        window.removeEventListener('deviceorientationabsolute', handler as EventListener, true)
-        window.removeEventListener('deviceorientation', handler as EventListener, true)
+        window.removeEventListener(evt, handler as EventListener, true)
         compassOff.current = null
       }
     }
@@ -217,7 +230,7 @@ export default function DriverClient({
     })
     setLastUpdate(new Date())
   }, [driverId, storeId])
-  const sendLocation = useCallback((lat: number, lng: number, acc: number | null = null) => {
+  const sendLocation = useCallback((lat: number, lng: number, acc: number | null = null, motion?: { courseDeg: number | null; speedMs: number | null }) => {
     const precise = acc == null || acc <= 60
     if (!precise && Date.now() - lastGoodFix.current < 30_000) return
     if (precise) lastGoodFix.current = Date.now()
@@ -227,12 +240,13 @@ export default function DriverClient({
       const pr = routeProgress(route, [lat, lng], segHint.current)
       segHint.current = pr.segIdx
       setNavProgress(pr)
-      // several fixes in a row off the road (not one bad reading): draw a new route
-      offCount.current = isOffRoute(pr.offRouteM, acc) && !pr.arrived ? offCount.current + 1 : 0
-      if (offCount.current >= 3 && Date.now() - lastReroute.current > 15_000) {
-        offCount.current = 0
+      // several fixes in a row off the road or going back along it (not one bad reading): draw a new route
+      const st = trackOffRoute(offState.current, route, pr, { accuracyM: acc, courseDeg: motion?.courseDeg ?? null, speedMs: motion?.speedMs ?? null })
+      offState.current = { off: st.off, wrong: st.wrong }
+      if (st.reroute && !rerouting.current && Date.now() - lastReroute.current > 10_000) {
+        offState.current = { off: 0, wrong: 0 }
         lastReroute.current = Date.now()
-        rerouteRef.current()
+        rerouteRef.current([lat, lng])
       }
     }
     pendingFix.current = { lat, lng, acc }
@@ -275,15 +289,18 @@ export default function DriverClient({
 
     watchId.current = navigator.geolocation.watchPosition(
       pos => {
-        sendLocation(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy)
+        const { latitude: lat, longitude: lng, accuracy, speed, heading: gpsHeading } = pos.coords
+        // devices without a GPS course/speed: work them out from the last fix that really moved
+        const fix: Fix = { lat, lng, at: pos.timestamp || Date.now() }
+        const moved = accuracy <= 30 ? courseFromFixes(lastFix.current, fix) : null
+        if (!lastFix.current || moved) lastFix.current = fix
+        const speedMs = Number.isFinite(speed) ? speed : moved?.speedMs ?? null
+        const courseDeg = Number.isFinite(gpsHeading) ? gpsHeading : moved?.bearing ?? null
+        const moving = speedMs != null && speedMs > MOVING_MS && courseDeg != null
+        if (moving) gpsCourse.current = { heading: courseDeg, at: Date.now() }
+        sendLocation(lat, lng, accuracy, { courseDeg: moving ? courseDeg : null, speedMs })
         setGpsStatus('active')
-        // the way the vehicle is really going: only while it moves (a still phone's heading is noise)
-        if (pos.coords.speed != null && pos.coords.speed > 2 && pos.coords.heading != null && !Number.isNaN(pos.coords.heading)) {
-          gpsCourse.current = { heading: pos.coords.heading, at: Date.now() }
-        }
-        if (!compassActive && pos.coords.heading != null && !Number.isNaN(pos.coords.heading)) {
-          setHeading(pos.coords.heading)
-        }
+        applyHeading()
       },
       () => setGpsStatus('error'),
       opts
@@ -301,7 +318,7 @@ export default function DriverClient({
         opts
       )
     }, 15000)
-  }, [driverId, sendLocation])
+  }, [driverId, sendLocation, applyHeading])
 
   const stopGps = useCallback(async () => {
     if (watchId.current !== null) { navigator.geolocation.clearWatch(watchId.current); watchId.current = null }
@@ -651,24 +668,35 @@ export default function DriverClient({
   // ── Navigation ────────────────────────────────────────────────────
   // `reroute` = the driver left the road: the new line replaces the old one
   // without leaving navigation or blanking the screen
-  async function startNavigation(reroute = false) {
-    if (!driverPos || !delivery?.customer_lat || !delivery?.customer_lng) return
-    if (!reroute) setNavLoading(true)
+  async function startNavigation(reroute = false, from?: [number, number]) {
+    const start = from ?? driverPos
+    if (!start || !delivery?.customer_lat || !delivery?.customer_lng) return
+    if (reroute) {
+      if (rerouting.current) return
+      rerouting.current = true
+    } else setNavLoading(true)
     setNavNote(reroute ? 'Recalculando ruta…' : '')
     // the heading only counts when it is recent (the vehicle was moving a moment ago)
     const course = gpsCourse.current && Date.now() - gpsCourse.current.at < 8000 ? gpsCourse.current.heading : null
-    const route = await fetchBestRoute({
-      from: driverPos,
-      to: [delivery.customer_lat, delivery.customer_lng],
-      bearing: course,
-      mapboxToken,
-    })
+    let route: NavRoute | null = null
+    try {
+      route = await fetchBestRoute({
+        from: start,
+        to: [delivery.customer_lat, delivery.customer_lng],
+        bearing: course,
+        mapboxToken,
+      })
+    } finally {
+      if (reroute) rerouting.current = false
+    }
+    // the driver stopped the route while the new one was on its way
+    if (reroute && !navRouteRef.current) { setNavNote(''); return }
     if (route) {
       navRouteRef.current = route
       segHint.current = 0
-      offCount.current = 0
+      offState.current = { off: 0, wrong: 0 }
       setNavRoute(route)
-      setNavProgress(routeProgress(route, driverPos, 0))
+      setNavProgress(routeProgress(route, start, 0))
       setNavMode(true)
       setNavNote('')
     } else if (reroute) {
@@ -678,12 +706,12 @@ export default function DriverClient({
     }
     setNavLoading(false)
   }
-  rerouteRef.current = () => { startNavigation(true) }
+  rerouteRef.current = from => { startNavigation(true, from) }
 
   function stopNavigation() {
     navRouteRef.current = null
     segHint.current = 0
-    offCount.current = 0
+    offState.current = { off: 0, wrong: 0 }
     setNavMode(false)
     setNavRoute(null)
     setNavProgress(null)

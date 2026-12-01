@@ -7,6 +7,7 @@ import type { ActiveDelivery } from './page'
 import { fetchBestRoute, routeProgress, trackOffRoute, type NavRoute, type NavProgress, type OffRouteState } from '../../lib/driverRoute'
 import { compassFromEvent, courseFromFixes, smoothAngle, MOVING_MS, type Fix } from '../../lib/heading'
 import { whatsappLink } from '../../lib/phone'
+import SlideToConfirm from './SlideToConfirm'
 
 const DriverMap = dynamic(() => import('./DriverMap'), { ssr: false, loading: () => (
   <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#E8EEF4' }}>
@@ -118,6 +119,7 @@ export default function DriverClient({
 }: Props) {
   const [delivery, setDelivery]         = useState<ActiveDelivery | null>(initialDelivery)
   const [completing, setCompleting]     = useState(false)
+  const [confirmFor, setConfirmFor]     = useState<string | null>(null)
   const [gpsStatus, setGpsStatus]       = useState<GpsStatus>('requesting')
   const [lastUpdate, setLastUpdate]     = useState<Date | null>(null)
   const [driverPos, setDriverPos]       = useState<[number, number] | null>(null)
@@ -754,6 +756,37 @@ export default function DriverClient({
         </button>
       </div>
 
+      {/* Second step before closing the order: the customer's data disappears from the screen */}
+      {delivery && confirmFor === delivery.id && (
+        <div className="dsp-day-overlay" onClick={() => setConfirmFor(null)}>
+          <div className="dsp-day-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label="Confirmar entrega">
+            <div className="dsp-day-grip" />
+            <div className="dsp-day-head">
+              <div>
+                <div className="dsp-day-title">¿Entregaste el pedido?</div>
+                <div className="dsp-day-date">{delivery.customer_name}</div>
+              </div>
+            </div>
+            <div className="dsp-day-body">
+              {(delivery.order_total != null || delivery.order_payment_method) && (
+                <div className="dsp-confirm-summary">
+                  {delivery.order_total != null && <strong>${Number(delivery.order_total).toFixed(2)}</strong>}
+                  {delivery.order_payment_method && <span>{delivery.order_payment_method}</span>}
+                </div>
+              )}
+              <div className="dsp-confirm-warn">Al confirmar, el pedido se cierra y ya no verás los datos del cliente.</div>
+              <button
+                className="dsp-confirm-yes"
+                onClick={() => { setConfirmFor(null); completeDelivery() }}
+              >
+                Sí, pedido entregado
+              </button>
+              <button className="dsp-confirm-no" onClick={() => setConfirmFor(null)}>Todavía no</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Contact the customer: call, or WhatsApp (with quick messages) */}
       {showContact && delivery?.customer_phone && (() => {
         const phone = delivery.customer_phone
@@ -1051,9 +1084,11 @@ export default function DriverClient({
                     Ver comprobante
                   </button>
                 )}
-                <button className="dsp-btn-done" onClick={completeDelivery} disabled={completing}>
-                  {completing ? 'Guardando...' : 'Entregado'}
-                </button>
+                <SlideToConfirm
+                  label={completing ? 'Guardando...' : 'Desliza para marcar entregado'}
+                  disabled={completing}
+                  onConfirm={() => setConfirmFor(delivery.id)}
+                />
               </div>
 
               {/* Proof lightbox */}

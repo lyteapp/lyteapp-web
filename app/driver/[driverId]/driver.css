@@ -618,6 +618,40 @@
 .dsp-btn-done:active { transform: scale(0.97); }
 .dsp-btn-done:disabled { opacity: 0.5; cursor: not-allowed; }
 
+/* Slide to mark delivered */
+.dsp-slide {
+  position: relative; height: 60px; border-radius: 16px; overflow: hidden;
+  background: #7C3AED; user-select: none; -webkit-user-select: none;
+}
+.dsp-slide.disabled { opacity: 0.55; }
+.dsp-slide-fill {
+  position: absolute; left: 0; top: 0; bottom: 0; border-radius: 16px;
+  background: rgba(255,255,255,0.18); transition: width 0.25s ease;
+}
+.dsp-slide-label {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  padding-left: 40px; color: #fff; font-size: 15px; font-weight: 700; pointer-events: none;
+}
+.dsp-slide-thumb {
+  position: absolute; left: 4px; top: 4px; width: 52px; height: 52px; border-radius: 13px;
+  border: none; background: #fff; color: #7C3AED; cursor: grab; touch-action: none;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.25); transition: transform 0.25s ease;
+}
+.dsp-slide-thumb:active { cursor: grabbing; }
+.dsp-slide-thumb:disabled { cursor: not-allowed; }
+
+/* Delivered confirmation sheet */
+.dsp-confirm-summary { display: flex; align-items: baseline; gap: 10px; margin: 4px 0 10px; font-size: 14px; color: #64748B; text-transform: capitalize; }
+.dsp-confirm-summary strong { font-size: 26px; font-weight: 800; color: inherit; text-transform: none; }
+.dsp-confirm-warn { font-size: 13.5px; color: #B45309; background: #FEF3C7; border-radius: 12px; padding: 11px 14px; margin-bottom: 14px; line-height: 1.4; }
+.dsp-confirm-yes, .dsp-confirm-no {
+  width: 100%; min-height: 54px; border-radius: 14px; border: none; cursor: pointer;
+  font: inherit; font-size: 16px; font-weight: 800;
+}
+.dsp-confirm-yes { background: #16A34A; color: #fff; margin-bottom: 8px; }
+.dsp-confirm-no { background: #F1F5F9; color: #0F172A; }
+
 /* ── Available orders ── */
 .dsp-order-list {
   display: flex;
@@ -1461,4 +1495,6 @@
   .dsp-day-close { background: #334155; color: #F1F5F9; }
   .dsp-day-row { border-bottom-color: #334155; }
   .dsp-day-date, .dsp-day-row-meta { color: #94A3B8; }
+  .dsp-confirm-no { background: #334155; color: #F1F5F9; }
+  .dsp-confirm-warn { background: #451a03; color: #FCD34D; }
 }

@@ -1,10 +1,12 @@
 'use client'
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import Map, { Marker, Source, Layer, NavigationControl } from 'react-map-gl'
 import type { MapRef } from 'react-map-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
-import { angleDelta } from '../../lib/heading'
+import { nextMotion, type Motion } from '../../lib/motion'
+import { showEl, startMarkerLoop } from './markerLoop'
 import { DEFAULT_MAP_PREFS, MAP_STYLES, getMapPrefs, subscribeMapPrefs } from '../../lib/mapPrefs'
 import { onAccent } from '../../lib/accent'
 import SettingsPanel from './SettingsPanel'
@@ -76,69 +78,49 @@ export default function DriverMap({
   const holdFollow = useRef(0)
   const placed = useRef(false)
 
-  // ── Arrow heading: eased the short way round (359° → 1° is 2°, not 358°) ──
-  // The angle is unbounded; Mapbox keeps the marker aligned with the map.
-  const shownRef = useRef<number | null>(null)
-  const [shownHeading, setShownHeading] = useState(0)
+  // ── Driver mark: moved by hand every frame, not through React ──
+  // Between GPS fixes it keeps going at the speed the vehicle had and eases towards
+  // each new fix, so it never stops at a fix and waits for the next one.
+  const motion = useRef<Motion | null>(null)
+  const dispPos = useRef<[number, number] | null>(null)
+  const headingRef = useRef<number | null>(heading ?? null)
+  const [elMain] = useState(() => document.createElement('div'))
+  const [elPuck] = useState(() => document.createElement('div'))
+
+  useEffect(() => { headingRef.current = heading ?? null }, [heading])
+
+  // declared before the camera effects: they read the motion this updates
   useEffect(() => {
-    if (heading == null) return
-    let raf = 0
-    const tick = () => {
-      const cur = shownRef.current ?? heading
-      const d = angleDelta(cur, heading)
-      const next = Math.abs(d) < 0.5 ? cur + d : cur + d * 0.25
-      shownRef.current = next
-      setShownHeading(next)
-      if (Math.abs(d) >= 0.5) raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [heading])
-
-  // ── Smooth marker position interpolation ────────────────────────
-  // When GPS fires (every 1-3 s), animate the marker from its current
-  // display position to the new fix over ~1.2 s so movement is fluid.
-  const displayPosRef = useRef<[number, number] | null>(null)
-  const rafRef        = useRef<number | null>(null)
-  const [smoothPos, setSmoothPos] = useState<[number, number] | null>(null)
-
-  useEffect(() => {
-    if (!driverLat || !driverLng) { setSmoothPos(null); return }
-
-    const target: [number, number] = [driverLat, driverLng]
-    const from: [number, number]   = displayPosRef.current ?? target
-    const startTime = performance.now()
-    const DURATION  = 1200 // ms — slightly longer than typical GPS interval
-
-    if (rafRef.current) cancelAnimationFrame(rafRef.current)
-
-    const step = (now: number) => {
-      const t    = Math.min((now - startTime) / DURATION, 1)
-      const ease = 1 - Math.pow(1 - t, 3) // ease-out cubic
-      const pos: [number, number] = [
-        from[0] + (target[0] - from[0]) * ease,
-        from[1] + (target[1] - from[1]) * ease,
-      ]
-      displayPosRef.current = pos
-      setSmoothPos(pos)
-      if (t < 1) rafRef.current = requestAnimationFrame(step)
-      else rafRef.current = null
-    }
-    rafRef.current = requestAnimationFrame(step)
-
-    return () => {
-      if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = null }
-    }
+    if (!driverLat || !driverLng) { motion.current = null; return }
+    motion.current = nextMotion(motion.current, driverLat, driverLng, performance.now())
   }, [driverLat, driverLng])
 
+  useEffect(() => {
+    const map = mapRef.current?.getMap()
+    if (!loaded || !map) return
+    return startMarkerLoop(map, elMain, elPuck, motion, dispPos, headingRef)
+  }, [loaded, elMain, elPuck])
+
+  useEffect(() => { showEl(elPuck, prefs.arrow === 'photo') }, [prefs.arrow, elPuck])
+
   // ── Camera: nav/follow mode — easeTo so consecutive calls don't stutter ──
+  // Aimed where the mark will be when the move ends, linearly: camera and mark travel at the
+  // same speed, so the arrow keeps its place on screen instead of wobbling against the map.
+  const FOLLOW_S = 1.5
+  function followTarget(): [number, number] | null {
+    const d = dispPos.current
+    const m = motion.current
+    if (d && m) return [d[1] + m.vLng * FOLLOW_S, d[0] + m.vLat * FOLLOW_S]
+    return driverLat && driverLng ? [driverLng, driverLat] : null
+  }
   function centerOnDriver() {
-    if (!mapRef.current || !driverLat || !driverLng) return
+    const center = followTarget()
+    if (!mapRef.current || !center || !driverLat || !driverLng) return
     const bearing = routeCoords && routeCoords.length > 2 ? routeBearing([driverLat, driverLng], routeCoords) : null
     mapRef.current.easeTo({
-      center: [driverLng, driverLat],
+      center,
       zoom: 18, pitch: 60, bearing: bearing ?? mapRef.current.getBearing(),
-      duration: 1000,
+      duration: FOLLOW_S * 1000, easing: t => t,
     })
   }
 
@@ -156,7 +138,8 @@ export default function DriverMap({
     if (!placed.current) { placed.current = true; holdFollow.current = Date.now() + 1500; centerOnDriver(); return }
     // don't cut short the placing animation or a pinch/rotation still going on
     if (Date.now() < holdFollow.current) return
-    mapRef.current.easeTo({ center: [driverLng, driverLat], duration: 1000 })
+    const center = followTarget()
+    if (center) mapRef.current.easeTo({ center, duration: FOLLOW_S * 1000, easing: t => t })
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, followDriver, prefs.autoCenter, dragged, driverLat, driverLng])
 
@@ -240,28 +223,26 @@ export default function DriverMap({
         </div>
       </Marker>
 
-      {/* Driver mark — rendered at the smoothed position */}
-      {smoothPos && prefs.arrow !== 'photo' && (
-        <Marker longitude={smoothPos[1]} latitude={smoothPos[0]} anchor="center" rotation={shownHeading} rotationAlignment="map" pitchAlignment="viewport">
-          <div style={{
-            filter: 'drop-shadow(0 3px 6px rgba(0,0,0,0.4))',
-            width: 36, height: 45,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}>
-            <ArrowShape id={prefs.arrow} accent={accent} />
-          </div>
-        </Marker>
+      {/* Driver mark: drawn into elements the motion loop above moves; photo = turning pointer + upright face */}
+      {createPortal(
+        prefs.arrow === 'photo'
+          ? <PhotoPointer accent={accent} />
+          : (
+            <div style={{
+              filter: 'drop-shadow(0 3px 6px rgba(0,0,0,0.4))',
+              width: 36, height: 45,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+            }}>
+              <ArrowShape id={prefs.arrow} accent={accent} />
+            </div>
+          ),
+        elMain,
       )}
-      {/* Photo: the pointer turns with the vehicle, the face stays upright */}
-      {smoothPos && prefs.arrow === 'photo' && (
-        <>
-          <Marker longitude={smoothPos[1]} latitude={smoothPos[0]} anchor="center" rotation={shownHeading} rotationAlignment="map" pitchAlignment="viewport">
-            <PhotoPointer accent={accent} />
-          </Marker>
-          <Marker longitude={smoothPos[1]} latitude={smoothPos[0]} anchor="center" pitchAlignment="viewport">
-            <PhotoPuck avatar={driverAvatar} initial={driverName[0]?.toUpperCase() ?? '?'} accent={accent} />
-          </Marker>
-        </>
+      {createPortal(
+        prefs.arrow === 'photo'
+          ? <PhotoPuck avatar={driverAvatar} initial={driverName[0]?.toUpperCase() ?? '?'} accent={accent} />
+          : null,
+        elPuck,
       )}
 
       {/* Customer name chip — only in overview mode */}

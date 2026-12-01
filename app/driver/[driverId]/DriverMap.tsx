@@ -57,10 +57,17 @@ export default function DriverMap({
   const [loaded, setLoaded] = useState(false)
   const [prefs, setPrefs] = useState<MapPrefs>(loadMapPrefs)
   const [showSettings, setShowSettings] = useState(false)
+  // auto-center off: the map follows the arrow but stops once the driver drags it away
+  const [dragged, setDragged] = useState(false)
+  const [prevFollow, setPrevFollow] = useState(followDriver)
+  if (prevFollow !== followDriver) { setPrevFollow(followDriver); setDragged(false) }
+  const holdFollow = useRef(0)
+  const placed = useRef(false)
   function updatePrefs(patch: Partial<MapPrefs>) {
     const next = { ...prefs, ...patch }
     setPrefs(next)
     saveMapPrefs(next)
+    setDragged(false)
   }
 
   // ── Arrow heading: eased the short way round (359° → 1° is 2°, not 358°) ──
@@ -135,11 +142,17 @@ export default function DriverMap({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, followDriver, prefs.autoCenter, driverLat, driverLng])
 
-  // with it off, the map is placed on the driver once when navigation starts and then left alone
+  // with it off, the map is placed on the driver once when navigation starts; after that it only
+  // slides along with the arrow and keeps the zoom, tilt and rotation the driver chose
+  useEffect(() => { if (!followDriver) placed.current = false }, [followDriver])
   useEffect(() => {
-    if (loaded && followDriver && !prefs.autoCenter) centerOnDriver()
+    if (!loaded || !followDriver || prefs.autoCenter || dragged || !mapRef.current || !driverLat || !driverLng) return
+    if (!placed.current) { placed.current = true; holdFollow.current = Date.now() + 1500; centerOnDriver(); return }
+    // don't cut short the placing animation or a pinch/rotation still going on
+    if (Date.now() < holdFollow.current) return
+    mapRef.current.easeTo({ center: [driverLng, driverLat], duration: 1000 })
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, followDriver])
+  }, [loaded, followDriver, prefs.autoCenter, dragged, driverLat, driverLng])
 
   // ── Camera: overview mode — fit bounds only when entering overview ──
   useEffect(() => {
@@ -183,6 +196,8 @@ export default function DriverMap({
       dragRotate={false}
       attributionControl={false}
       onLoad={() => setLoaded(true)}
+      onMove={e => { if (e.originalEvent) holdFollow.current = Date.now() + 1200 }}
+      onDragStart={() => { if (!prefs.autoCenter) setDragged(true) }}
     >
       <NavigationControl position="top-right" showCompass={false} />
 
@@ -257,8 +272,8 @@ export default function DriverMap({
       <button type="button" className="dsp-map-fab" onClick={() => setShowSettings(true)} aria-label="Ajustes del mapa">
         <svg viewBox="0 0 20 20" fill="currentColor" width="22" height="22"><path fillRule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z" clipRule="evenodd" /></svg>
       </button>
-      {followDriver && !prefs.autoCenter && (
-        <button type="button" className="dsp-map-fab" onClick={centerOnDriver} aria-label="Centrar en mi posición">
+      {followDriver && !prefs.autoCenter && dragged && (
+        <button type="button" className="dsp-map-fab" onClick={() => setDragged(false)} aria-label="Centrar en mi posición">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" width="22" height="22"><circle cx="12" cy="12" r="3.5" /><circle cx="12" cy="12" r="8" /><path d="M12 1v3M12 20v3M1 12h3M20 12h3" /></svg>
         </button>
       )}
@@ -299,7 +314,7 @@ export default function DriverMap({
             >
               <span className="dsp-map-toggle-text">
                 <strong>Centrar el mapa automáticamente</strong>
-                <span>{prefs.autoCenter ? 'El mapa vuelve a ti aunque lo alejes.' : 'El mapa se queda donde lo dejes. Usa el botón de mira para volver a ti.'}</span>
+                <span>{prefs.autoCenter ? 'El mapa vuelve a ti y a la vista de navegación aunque lo alejes.' : 'El mapa te sigue, pero respeta el zoom y el ángulo que pongas. Si lo arrastras, usa la mira para volver a ti.'}</span>
               </span>
               <span className={`dsp-map-switch${prefs.autoCenter ? ' on' : ''}`}><span /></span>
             </button>

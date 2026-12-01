@@ -1028,57 +1028,28 @@ export default function DriverClient({
                 )}
               </div>
 
-              {/* Zone fee card — floating over map canvas */}
-              {delivery.zone_fee != null && (
-                <div style={{
-                  position: 'absolute', right: 14, bottom: 190, zIndex: 1002,
-                  background: 'rgba(15,23,42,0.82)', backdropFilter: 'blur(12px)',
-                  WebkitBackdropFilter: 'blur(12px)',
-                  borderRadius: 16, padding: '10px 14px',
-                  display: 'flex', alignItems: 'center', gap: 10,
-                  boxShadow: '0 4px 24px rgba(0,0,0,0.35)',
-                  border: '1px solid rgba(255,255,255,0.08)',
-                }}>
-                  <span style={{
-                    width: 10, height: 10, borderRadius: '50%', flexShrink: 0,
-                    background: delivery.zone_color ?? '#7C3AED',
-                    boxShadow: `0 0 0 3px ${(delivery.zone_color ?? '#7C3AED')}33`,
-                  }} />
-                  <div>
-                    <div style={{ fontSize: 9, fontWeight: 600, color: 'rgba(255,255,255,0.5)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>
-                      {delivery.zone_name ?? 'Zona'}
-                    </div>
-                    <div style={{ fontSize: 22, fontWeight: 800, color: 'white', letterSpacing: '-0.5px', lineHeight: 1 }}>
-                      ${Number(delivery.zone_fee).toFixed(2)}
-                    </div>
-                  </div>
-                </div>
-              )}
-
               <div className="dsp-active-actions">
-                {(delivery.order_total != null || delivery.order_payment_method) && (
-                  <div style={{
-                    background: 'rgba(0,0,0,0.52)', backdropFilter: 'blur(8px)',
-                    borderRadius: 12, padding: '9px 16px', marginBottom: 8,
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-                  }}>
-                    {delivery.order_total != null && (
-                      <span style={{ fontSize: 20, fontWeight: 800, color: 'white', letterSpacing: '-0.5px' }}>
-                        ${Number(delivery.order_total).toFixed(2)}
+                {(delivery.order_total != null || delivery.order_payment_method || delivery.zone_fee != null || delivery.order_proof_url) && (
+                  <div className="dsp-dock-chips">
+                    {delivery.order_total != null && <span className="dsp-dock-chip strong">${Number(delivery.order_total).toFixed(2)}</span>}
+                    {delivery.order_payment_method && <span className="dsp-dock-chip cap">{delivery.order_payment_method}</span>}
+                    {delivery.zone_fee != null && (
+                      <span className="dsp-dock-chip">
+                        <span className="dsp-dock-dot" style={{ background: delivery.zone_color ?? '#7C3AED' }} />
+                        {delivery.zone_name ?? 'Zona'} ${Number(delivery.zone_fee).toFixed(2)}
                       </span>
                     )}
-                    {delivery.order_payment_method && (
-                      <span style={{ fontSize: 12, fontWeight: 600, color: 'rgba(255,255,255,0.75)', textTransform: 'capitalize' }}>
-                        {delivery.order_payment_method}
-                      </span>
+                    {delivery.order_proof_url && (
+                      <button type="button" className="dsp-dock-chip proof" onClick={() => setShowProof(true)}>Ver comprobante</button>
                     )}
                   </div>
                 )}
+                {!navMode && navNote && <div className="dsp-nav-note" role="status">{navNote}</div>}
                 {(delivery.customer_phone || (delivery.customer_lat && delivery.customer_lng)) && (
                   <div className="dsp-actions-row">
                     {delivery.customer_phone && (
                       <button type="button" className="dsp-btn-call" onClick={() => setShowContact(true)}>
-                        <svg viewBox="0 0 20 20" fill="currentColor" width="17" height="17">
+                        <svg viewBox="0 0 20 20" fill="currentColor" width="20" height="20">
                           <path d="M2 3a1 1 0 011-1h2.153a1 1 0 01.986.836l.74 4.435a1 1 0 01-.54 1.06l-1.548.773a11.042 11.042 0 005.516 5.516l.773-1.548a1 1 0 011.06-.54l4.435.74a1 1 0 01.836.986V17a1 1 0 01-1 1h-1C7.82 18 2 8.18 2 3z"/>
                         </svg>
                         Contactar
@@ -1094,15 +1065,6 @@ export default function DriverClient({
                       </button>
                     )}
                   </div>
-                )}
-                {!navMode && navNote && <div className="dsp-nav-note" role="status">{navNote}</div>}
-                {delivery.order_proof_url && (
-                  <button className="dsp-btn-proof" onClick={() => setShowProof(true)}>
-                    <svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16">
-                      <path fillRule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 6a1 1 0 011-1h6a1 1 0 110 2H7a1 1 0 01-1-1zm1 3a1 1 0 100 2h6a1 1 0 100-2H7z" clipRule="evenodd"/>
-                    </svg>
-                    Ver comprobante
-                  </button>
                 )}
                 <SlideToConfirm
                   label={completing ? 'Guardando...' : 'Desliza para marcar entregado'}

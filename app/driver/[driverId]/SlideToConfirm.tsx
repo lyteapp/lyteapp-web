@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react'
 
-const THUMB = 52
+const THUMB = 44
 const PAD = 4
 // how far along the track counts as "done"
 const DONE_AT = 0.9

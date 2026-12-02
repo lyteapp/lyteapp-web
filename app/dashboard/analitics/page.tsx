@@ -6,6 +6,8 @@ import { useDashboardStore } from '../../lib/DashboardStoreProvider'
 import '../home.css'
 import './analitics.css'
 import LyteLeafLoader from '../../components/LyteLeafLoader'
+import { soldAmount } from '../../lib/cxc'
+import { fetchCxcInSales } from '../../lib/cxcSetting'
 
 // ── Types ──
 type SaleOrder = {
@@ -14,6 +16,8 @@ type SaleOrder = {
   total: number
   payment_method: string | null
   status: string
+  cxc_amount?: number | null
+  cxc_collected_at?: string | null
 }
 
 type DeliveryRow = {
@@ -107,7 +111,7 @@ function presetDates(p: Preset): { from: Date; to: Date; prevFrom: Date; prevTo:
 }
 
 // ── Revenue chart ──
-function RevenueChart({ orders, from, to }: { orders: SaleOrder[]; from: Date; to: Date }) {
+function RevenueChart({ orders, from, to, cxcInSales }: { orders: SaleOrder[]; from: Date; to: Date; cxcInSales: boolean }) {
   const diffDays = Math.round((to.getTime() - from.getTime()) / 86400000) + 1
   const byDay = diffDays <= 60
 
@@ -136,7 +140,7 @@ function RevenueChart({ orders, from, to }: { orders: SaleOrder[]; from: Date; t
   orders.forEach(o => {
     const key = byDay ? o.created_at.slice(0, 10) : o.created_at.slice(0, 7)
     const b = buckets.find(x => x.key === key)
-    if (b) b.total += Number(o.total)
+    if (b) b.total += soldAmount(o, cxcInSales)
   })
 
   const maxTotal = Math.max(...buckets.map(b => b.total), 0.01)
@@ -208,6 +212,7 @@ export default function AnaliticsPage() {
   const [salesToStr,   setSalesToStr]   = useState(() => toStr(presetDates('mes').to))
   const [salesOrders, setSalesOrders] = useState<SaleOrder[]>([])
   const [prevOrders, setPrevOrders]   = useState<SaleOrder[]>([])
+  const [cxcInSales, setCxcInSales]   = useState(true)
   const [bcvRate, setBcvRate]         = useState<number>(0)
   const [salesLoading, setSalesLoading] = useState(true)
 
@@ -234,22 +239,24 @@ export default function AnaliticsPage() {
   // ── Loaders ──
   const loadSales = useCallback(async (sid: string, from: Date, to: Date, prevFrom: Date, prevTo: Date) => {
     setSalesLoading(true)
-    const [curRes, prevRes] = await Promise.all([
+    const [curRes, prevRes, inSales] = await Promise.all([
       supabase
         .from('orders')
-        .select('id,created_at,total,payment_method,status')
+        .select('id,created_at,total,payment_method,status,cxc_amount,cxc_collected_at')
         .eq('store_id', sid)
         .neq('status', 'cancelled')
         .gte('created_at', sod(from).toISOString())
         .lte('created_at', eod(to).toISOString()),
       supabase
         .from('orders')
-        .select('id,created_at,total,payment_method,status')
+        .select('id,created_at,total,payment_method,status,cxc_amount,cxc_collected_at')
         .eq('store_id', sid)
         .neq('status', 'cancelled')
         .gte('created_at', sod(prevFrom).toISOString())
         .lte('created_at', eod(prevTo).toISOString()),
+      fetchCxcInSales(sid),
     ])
+    setCxcInSales(inSales)
     setSalesOrders((curRes.data ?? []) as SaleOrder[])
     setPrevOrders((prevRes.data ?? []) as SaleOrder[])
     setSalesLoading(false)
@@ -365,8 +372,8 @@ export default function AnaliticsPage() {
   }, [])
 
   // ── Sales computations ──
-  const totalUSD    = salesOrders.reduce((s, o) => s + Number(o.total), 0)
-  const prevTotalUSD = prevOrders.reduce((s, o) => s + Number(o.total), 0)
+  const totalUSD    = salesOrders.reduce((s, o) => s + soldAmount(o, cxcInSales), 0)
+  const prevTotalUSD = prevOrders.reduce((s, o) => s + soldAmount(o, cxcInSales), 0)
   const orderCount  = salesOrders.length
   const prevCount   = prevOrders.length
   const avgTicket   = orderCount > 0 ? totalUSD / orderCount : 0
@@ -376,23 +383,25 @@ export default function AnaliticsPage() {
 
   const vesTotalUSD = salesOrders
     .filter(o => getCurrencyInfo(o.payment_method).currency === 'VES')
-    .reduce((s, o) => s + Number(o.total), 0)
+    .reduce((s, o) => s + soldAmount(o, cxcInSales), 0)
   const usdTotal = salesOrders
     .filter(o => getCurrencyInfo(o.payment_method).currency === 'USD')
-    .reduce((s, o) => s + Number(o.total), 0)
+    .reduce((s, o) => s + soldAmount(o, cxcInSales), 0)
   const usdtTotal = salesOrders
     .filter(o => getCurrencyInfo(o.payment_method).currency === 'USDT')
-    .reduce((s, o) => s + Number(o.total), 0)
+    .reduce((s, o) => s + soldAmount(o, cxcInSales), 0)
 
   const methodTotals = useMemo(() => {
     const map: Record<string, { label: string; currency: string; symbol: string; total: number }> = {}
     salesOrders.forEach(o => {
+      const sold = soldAmount(o, cxcInSales)
+      if (sold <= 0 && Number(o.total) > 0) return // all of it still owed
       const info = getCurrencyInfo(o.payment_method)
       if (!map[info.label]) map[info.label] = { ...info, total: 0 }
-      map[info.label].total += Number(o.total)
+      map[info.label].total += sold
     })
     return Object.values(map).sort((a, b) => b.total - a.total)
-  }, [salesOrders])
+  }, [salesOrders, cxcInSales])
 
   const salesFrom = new Date(salesFromStr + 'T00:00:00')
   const salesTo   = new Date(salesToStr   + 'T00:00:00')
@@ -694,7 +703,7 @@ export default function AnaliticsPage() {
               )}
 
               <div className="an-section-label" style={{ marginBottom: 10 }}>Facturacion por {salesDiffDays > 60 ? 'mes' : 'dia'}</div>
-              <RevenueChart orders={salesOrders} from={salesFrom} to={salesTo} />
+              <RevenueChart orders={salesOrders} from={salesFrom} to={salesTo} cxcInSales={cxcInSales} />
             </>
           )}
         </div>

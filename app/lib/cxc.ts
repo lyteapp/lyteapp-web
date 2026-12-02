@@ -26,6 +26,10 @@ export function owedAmount(o: CxcOrder): number {
 
 const cents = (n: number) => Math.round(n * 100)
 
+/** What an order counts as sold: its total, less what is still owed when `cxcInSales` is off */
+export function soldAmount(o: CxcOrder, cxcInSales: boolean): number {
+  return cxcInSales ? Number(o.total) : (cents(Number(o.total)) - cents(owedAmount(o))) / 100
+}
 /** Sales total of some orders and what is still owed on them. With `cxcInSales` off, what is
  *  owed is not counted as sold until it is collected. */
 export function salesSummary(orders: CxcOrder[], cxcInSales: boolean) {

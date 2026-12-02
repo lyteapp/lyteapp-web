@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { supabase } from '../lib/supabase'
+import { soldAmount } from '../lib/cxc'
+import { fetchCxcInSales } from '../lib/cxcSetting'
 
 // The live delivery map (same one as the Delivery section), loaded only
 // when its widget is on the home
@@ -85,10 +87,13 @@ function Summary({ storeId }: WidgetProps) {
       const start = startOfToday()
       if (period === 'week') start.setDate(start.getDate() - start.getDay())
       if (period === 'month') start.setDate(1)
-      const { data } = await supabase.from('orders').select('total, customer_phone, status')
-        .eq('store_id', storeId).gte('created_at', start.toISOString())
+      const [{ data }, inSales] = await Promise.all([
+        supabase.from('orders').select('total, customer_phone, status, cxc_amount, cxc_collected_at')
+          .eq('store_id', storeId).gte('created_at', start.toISOString()),
+        fetchCxcInSales(storeId),
+      ])
       const ok = (data ?? []).filter(o => o.status !== 'cancelled')
-      const sales = ok.reduce((a, o) => a + Number(o.total ?? 0), 0)
+      const sales = ok.reduce((a, o) => a + soldAmount(o, inSales), 0)
       // new = whose phone has no order before this period
       const phones = [...new Set(ok.map(o => o.customer_phone).filter(Boolean))] as string[]
       let newCustomers = 0
@@ -198,8 +203,11 @@ function SalesWeek({ storeId }: WidgetProps) {
   useEffect(() => {
     let off = false
     ;(async () => {
-      const { data } = await supabase.from('orders').select('total, created_at, status')
-        .eq('store_id', storeId).gte('created_at', daysAgo(6).toISOString())
+      const [{ data }, inSales] = await Promise.all([
+        supabase.from('orders').select('total, created_at, status, cxc_amount, cxc_collected_at')
+          .eq('store_id', storeId).gte('created_at', daysAgo(6).toISOString()),
+        fetchCxcInSales(storeId),
+      ])
       const list = Array.from({ length: 7 }, (_, i) => {
         const d = daysAgo(6 - i)
         return { key: d.toDateString(), label: d.toLocaleDateString('es', { weekday: 'short' }).replace('.', ''), total: 0 }
@@ -207,7 +215,7 @@ function SalesWeek({ storeId }: WidgetProps) {
       for (const o of data ?? []) {
         if (o.status === 'cancelled') continue
         const day = list.find(x => x.key === new Date(o.created_at).toDateString())
-        if (day) day.total += Number(o.total ?? 0)
+        if (day) day.total += soldAmount(o, inSales)
       }
       if (!off) setDays(list)
     })()
@@ -348,14 +356,19 @@ function CashToday({ storeId }: WidgetProps) {
   useEffect(() => {
     let off = false
     ;(async () => {
-      const { data } = await supabase.from('orders').select('payment_method, total, status')
-        .eq('store_id', storeId).gte('created_at', startOfToday().toISOString())
+      const [{ data }, inSales] = await Promise.all([
+        supabase.from('orders').select('payment_method, total, status, cxc_amount, cxc_collected_at')
+          .eq('store_id', storeId).gte('created_at', startOfToday().toISOString()),
+        fetchCxcInSales(storeId),
+      ])
       const by = new Map<string, { method: string; total: number; n: number }>()
       for (const o of data ?? []) {
         if (o.status === 'cancelled') continue
+        const sold = soldAmount(o, inSales)
+        if (sold <= 0 && Number(o.total ?? 0) > 0) continue // all of it still owed
         const key = (o.payment_method || 'Sin método').toLowerCase()
         const cur = by.get(key) ?? { method: PAY_LABEL[key] ?? (o.payment_method || 'Sin método'), total: 0, n: 0 }
-        cur.total += Number(o.total ?? 0); cur.n++
+        cur.total += sold; cur.n++
         by.set(key, cur)
       }
       if (!off) setRows([...by.values()].sort((a, b) => b.total - a.total))

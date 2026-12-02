@@ -3545,3 +3545,20 @@ html.sf-kiosk-lock, html.sf-kiosk-lock body { overflow: hidden; height: 100%; }
 .sf-debit-overlay.kiosk .sf-debit-main { height: 68px; font-size: 21px; border-radius: 18px; }
 .sf-debit-overlay.kiosk .sf-debit-links button, .sf-debit-overlay.kiosk .sf-debit-cancel { font-size: 17px; padding: 12px 4px; }
 .sf-debit-overlay.kiosk .sf-debit-error { font-size: 17px; }
+
+/* ── Store closed: no new orders ── */
+.sf-closed-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 950;
+  display: flex; flex-direction: column; gap: 2px; align-items: center; text-align: center;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: #0F172A; color: #fff; font-size: 13px; line-height: 1.35;
+  box-shadow: 0 -6px 20px rgba(0,0,0,0.25);
+}
+.sf-closed-bar strong { font-size: 14px; font-weight: 800; letter-spacing: 0.02em; }
+.sf-closed-bar span { opacity: 0.85; }
+.sf-closed-bar--top { top: 0; bottom: auto; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px; box-shadow: 0 6px 20px rgba(0,0,0,0.25); }
+.sf-closed-modal { position: fixed; inset: 0; z-index: 1000; background: rgba(15,23,42,0.55); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.sf-closed-card { width: 100%; max-width: 340px; background: #fff; color: #0F172A; border-radius: 18px; padding: 22px 20px 18px; text-align: center; box-shadow: 0 20px 60px rgba(15,23,42,0.35); }
+.sf-closed-title { font-size: 18px; font-weight: 800; margin-bottom: 6px; }
+.sf-closed-card p { margin: 0 0 16px; font-size: 14px; color: #475569; line-height: 1.45; }
+.sf-closed-card button { width: 100%; border: none; border-radius: 12px; padding: 13px; background: #0F172A; color: #fff; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }

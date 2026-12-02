@@ -14,6 +14,7 @@ import BannerCarousel from './BannerCarousel'
 import { CachedVideo } from './videoCache'
 import { resyncVideos } from './videoSync'
 import { storeLoaderColor } from '../lib/storeTheme'
+import { storeOpenState, type CloseSettings, type OpenState, type OperatingHours } from '../lib/storeHours'
 import BankDebit, { type BankDebitResult } from './BankDebit'
 
 const QueueQr = dynamic(() => import('./QueueQr'), { ssr: false })
@@ -734,6 +735,7 @@ type Store = {
   store_lat?: number | null
   store_lng?: number | null
   brand_color?: string | null
+  operating_hours?: OperatingHours | null
   template_config?: TemplateConfig | null
   checkout_settings?: {
     requireName?: boolean; requirePhone?: boolean
@@ -928,6 +930,19 @@ export default function StoreShell({ store, products, categories = [], initialBc
   // lyte-app.com's landing page shows a real store as an example with
   // ?demo=1 — everything can be browsed, but no order is ever placed
   const isDemo = searchParams.get('demo') === '1'
+  // Closed by hand (or outside its hours, if it asked for that): browsing stays, ordering stops.
+  // Re-checked every minute so a closing shows without reloading; the server refuses orders too.
+  const [openState, setOpenState] = useState<OpenState>(() => storeOpenState(store.checkout_settings as CloseSettings | null, store.operating_hours))
+  const [closedNotice, setClosedNotice] = useState(false)
+  const closedNow = !openState.open && !isDashboardPreview && !isCheckoutPreview && !isDemo
+  const closedText = openState.open ? '' : openState.message
+  useEffect(() => {
+    let stop = false
+    const check = () => fetch(`/api/store-status?storeId=${store.id}`, { cache: 'no-store' })
+      .then(r => r.json()).then((s: OpenState) => { if (!stop && s && typeof s.open === 'boolean') setOpenState(s) }).catch(() => {})
+    const id = setInterval(check, 60_000)
+    return () => { stop = true; clearInterval(id) }
+  }, [store.id])
   useEffect(() => installImageFallback(), [])
   // Inside a dashboard preview (an iframe) the device's notch inset means
   // nothing — zero it (see --sf-safe-top in store.css)
@@ -3473,6 +3488,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
   // What's still missing before the order can go out — all of it, or just
   // one kiosk checkout step's part. Same checks, same order as always.
   function checkoutProblem(only?: CoStep): string | null {
+    if (closedNow) return closedText
     const is = (k: CoStep) => !only || only === k
     if (only === 'cart' && cartItems.length === 0) return 'Tu pedido esta vacio'
     if (is('info') && (!customerName.trim() || !customerPhone.trim())) return t('store.error.required')
@@ -5928,8 +5944,30 @@ export default function StoreShell({ store, products, categories = [], initialBc
     )
   }
 
+  // Shown instead of the order button while the store is closed
+  function renderClosedBar(top = false) {
+    return (
+      <>
+        <div className={`sf-closed-bar${top ? ' sf-closed-bar--top' : ''}`} role="status">
+          <strong>Tienda cerrada</strong>
+          <span>{closedText}</span>
+        </div>
+        {closedNotice && (
+          <div className="sf-closed-modal" onClick={() => setClosedNotice(false)}>
+            <div className="sf-closed-card" onClick={e => e.stopPropagation()}>
+              <div className="sf-closed-title">Tienda cerrada</div>
+              <p>{closedText}</p>
+              <button type="button" onClick={() => setClosedNotice(false)}>Entendido</button>
+            </div>
+          </div>
+        )}
+      </>
+    )
+  }
+
   function goToCheckout() {
     if (coTransition) return
+    if (closedNow) { setClosedNotice(true); return }
     setCoStep('cart')
     setModalProduct(null)
     setMenuOpen(false)
@@ -6548,7 +6586,8 @@ export default function StoreShell({ store, products, categories = [], initialBc
           )}
         </main>
 
-        {cartCount > 0 && (
+        {closedNow && renderClosedBar(true)}
+        {cartCount > 0 && !closedNow && (
           <button type="button" className="sf-kiosk-cart" onClick={goToCheckout}>
             <span className="sf-kiosk-cart-count">{cartCount}</span>
             <span className="sf-kiosk-cart-label">{t('store.viewOrder')}</span>
@@ -7002,7 +7041,8 @@ export default function StoreShell({ store, products, categories = [], initialBc
 
       {tpl !== 'catalogo' && headerSearchOpen && renderSearchOverlay()}
 
-      {cartCount > 0 && (
+      {closedNow && renderClosedBar()}
+      {cartCount > 0 && !closedNow && (
         <button className="sf-cart-bar" onClick={goToCheckout}>
           <span className="sf-cart-badge">{cartCount}</span>
           <span className="sf-cart-label">{t('store.viewOrder')}</span>

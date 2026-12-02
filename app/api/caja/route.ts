@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { collectedLines } from '../../lib/cxc'
+import { storeOpenState, type CloseSettings, type OperatingHours } from '../../lib/storeHours'
 
 const supa = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -9,14 +10,20 @@ const supa = createClient(
 
 type Cajera = { id: string; name: string; pin: string }
 
+type StoreInfo = {
+  id: string; name: string; cxcInSales: boolean
+  /** taking orders right now, and why not; who closed it by hand and when */
+  open: boolean; closedReason: 'manual' | 'schedule' | null; closedBy: string | null; closedAt: string | null
+}
+
 type VerifyResult =
-  | { store: { id: string; name: string; cxcInSales: boolean }; cajera: Cajera | null; denied: false }
+  | { store: StoreInfo; cajera: Cajera | null; denied: false }
   | { store: null; cajera: null; denied: boolean }
 
 async function verifyPin(storeId: string, pin: string): Promise<VerifyResult> {
   const { data: store } = await supa
     .from('stores')
-    .select('id, name, checkout_settings')
+    .select('id, name, checkout_settings, operating_hours')
     .eq('id', storeId)
     .maybeSingle()
 
@@ -26,12 +33,19 @@ async function verifyPin(storeId: string, pin: string): Promise<VerifyResult> {
   const cajeras = (cs.cajeros as Cajera[] | undefined) ?? []
   // whether money still owed (CXC) counts in the sales total: on unless the store turned it off
   const cxcInSales = cs.cxcInSales !== false
+  const state = storeOpenState(cs as CloseSettings, store.operating_hours as OperatingHours | null)
+  const info: StoreInfo = {
+    id: store.id, name: store.name, cxcInSales,
+    open: state.open, closedReason: state.open ? null : state.reason,
+    closedBy: typeof cs.storeClosedBy === 'string' ? cs.storeClosedBy : null,
+    closedAt: typeof cs.storeClosedAt === 'string' ? cs.storeClosedAt : null,
+  }
 
   // Multi-cashier mode: match by individual PIN
   if (cajeras.length > 0) {
     const matched = cajeras.find(c => c.pin === pin)
     if (!matched) return { store: null, cajera: null, denied: true }
-    return { store: { id: store.id, name: store.name, cxcInSales }, cajera: matched, denied: false }
+    return { store: info, cajera: matched, denied: false }
   }
 
   // Legacy single-PIN mode
@@ -40,7 +54,7 @@ async function verifyPin(storeId: string, pin: string): Promise<VerifyResult> {
     return { store: null, cajera: null, denied: true }
   }
 
-  return { store: { id: store.id, name: store.name, cxcInSales }, cajera: null, denied: false }
+  return { store: info, cajera: null, denied: false }
 }
 
 async function hasCajaPin(storeId: string) {
@@ -220,6 +234,29 @@ async function collectCxc(req: Request, body: Record<string, unknown>) {
   return Response.json({ ok: true, by: who, update })
 }
 
+// Close or open the store by hand (e.g. when the register is closed for the day): while
+// closed, no new orders are taken. Who did it and when stay with the setting.
+async function setStoreClosed(req: Request, body: Record<string, unknown>) {
+  const { storeId, closed, verifiedBy } = body as { storeId?: string; closed?: unknown; verifiedBy?: string }
+  if (!storeId || typeof closed !== 'boolean') return Response.json({ error: 'Missing fields' }, { status: 400 })
+
+  const pin = req.headers.get('x-cajero-pin') ?? ''
+  const result = await verifyPin(storeId, pin)
+  if (result.denied) return Response.json({ error: 'PIN incorrecto' }, { status: 401 })
+  if (!result.store) return Response.json({ error: 'Tienda no encontrada' }, { status: 404 })
+
+  // read again right before writing so a setting changed meanwhile in the dashboard is kept
+  const { data: row } = await supa.from('stores').select('checkout_settings').eq('id', storeId).maybeSingle()
+  const cs = (row?.checkout_settings as Record<string, unknown> | null) ?? {}
+  const who = result.cajera?.name || verifiedBy || 'Caja'
+  const at = new Date().toISOString()
+  const { error } = await supa.from('stores')
+    .update({ checkout_settings: { ...cs, storeClosed: closed, storeClosedBy: who, storeClosedAt: at } })
+    .eq('id', storeId)
+  if (error) return Response.json({ error: 'No se pudo guardar' }, { status: 500 })
+  return Response.json({ ok: true, closed, by: who, at })
+}
+
 // A note on an order's payment, left by the cashier (an empty note removes it)
 async function setNote(req: Request, body: Record<string, unknown>) {
   const { orderId, storeId, verifiedBy } = body as { orderId?: string; storeId?: string; verifiedBy?: string }
@@ -249,6 +286,7 @@ export async function POST(req: Request) {
   if (!body) return Response.json({ error: 'Invalid body' }, { status: 400 })
   if (body.action === 'set_payment') return setPayment(req, body)
   if (body.action === 'cxc_collect') return collectCxc(req, body)
+  if (body.action === 'set_store_closed') return setStoreClosed(req, body)
   if (body.action === 'set_note') return setNote(req, body)
 
   const { orderId, status, storeId, verifiedBy, source } = body

@@ -7,6 +7,7 @@ import { useDashboardStore } from '../../lib/DashboardStoreProvider'
 import './caja.css'
 import LyteLeafLoader from '../../components/LyteLeafLoader'
 import { salesSummary } from '../../lib/cxc'
+import StoreOpenControl from '../StoreOpenControl'
 
 type Order = {
   id: string
@@ -232,13 +233,19 @@ export default function CajaPage() {
   }, [storeId])
 
   // Cajera actions
+  // (settings are read again right before writing: other screens change them too, e.g. closing the store)
+  async function patchCheckout(patch: Record<string, unknown>) {
+    const { data } = await supabase.from('stores').select('checkout_settings').eq('id', storeId!).maybeSingle()
+    const next = { ...((data?.checkout_settings ?? {}) as Record<string, unknown>), ...patch }
+    await supabase.from('stores').update({ checkout_settings: next }).eq('id', storeId!)
+    setCheckoutSettings(next)
+  }
+
   async function addCajera() {
     if (!storeId || !newName.trim() || !newPin.trim()) return
     setCajerasSaving(true)
     const next = [...cajeras, { id: crypto.randomUUID(), name: newName.trim(), pin: newPin.trim() }]
-    const newCs = { ...checkoutSettings, cajeros: next }
-    await supabase.from('stores').update({ checkout_settings: newCs }).eq('id', storeId)
-    setCheckoutSettings(newCs)
+    await patchCheckout({ cajeros: next })
     setCajeras(next)
     setNewName(''); setNewPin('')
     setCajerasSaving(false)
@@ -248,9 +255,7 @@ export default function CajaPage() {
   async function removeCajera(id: string) {
     if (!storeId) return
     const next = cajeras.filter(c => c.id !== id)
-    const newCs = { ...checkoutSettings, cajeros: next }
-    await supabase.from('stores').update({ checkout_settings: newCs }).eq('id', storeId)
-    setCheckoutSettings(newCs)
+    await patchCheckout({ cajeros: next })
     setCajeras(next)
     showToast('Cajera eliminada')
   }
@@ -259,9 +264,7 @@ export default function CajaPage() {
   const cxcInSales = checkoutSettings.cxcInSales !== false
   async function toggleCxcInSales() {
     if (!storeId) return
-    const newCs = { ...checkoutSettings, cxcInSales: !cxcInSales }
-    await supabase.from('stores').update({ checkout_settings: newCs }).eq('id', storeId)
-    setCheckoutSettings(newCs)
+    await patchCheckout({ cxcInSales: !cxcInSales })
     showToast(!cxcInSales ? 'La CXC cuenta en la venta' : 'La CXC no cuenta hasta cobrarse')
   }
 
@@ -312,6 +315,9 @@ export default function CajaPage() {
   return (
     <div className="cx-root">
       <div className="cx-view cx-cierre-view">
+
+        {/* Close the store so nothing arrives once Caja is closed */}
+        {storeId && <StoreOpenControl storeId={storeId} compact />}
 
         {/* ── Pagos de hoy ── */}
         <div className="cx-breakdown-section">

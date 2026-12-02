@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse, after } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { storeOpenState, type CloseSettings, type OperatingHours } from '../../lib/storeHours'
 
 function metersBetween(lat1: number, lng1: number, lat2: number, lng2: number) {
   const R = 6371000
@@ -35,6 +36,21 @@ async function zoneProblem(storeId: string, lat: unknown, lng: unknown): Promise
   }
 }
 
+// While the store is closed (by hand, or outside its hours if it asked for that) it takes
+// no orders, so Caja has nothing arriving after it closes. If the check itself can't run,
+// the order goes through.
+async function closedMessage(storeId: string): Promise<string | null> {
+  try {
+    const pub = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } })
+    const { data, error } = await pub.from('stores').select('checkout_settings, operating_hours').eq('id', storeId).maybeSingle()
+    if (error || !data) return null
+    const state = storeOpenState(data.checkout_settings as CloseSettings | null, data.operating_hours as OperatingHours | null)
+    return state.open ? null : state.message
+  } catch {
+    return null
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json()
@@ -47,6 +63,9 @@ export async function POST(req: NextRequest) {
     if (!id || !store_id || !customer_name || !customer_phone) {
       return NextResponse.json({ error: 'Faltan campos requeridos' }, { status: 400 })
     }
+
+    const closed = await closedMessage(store_id)
+    if (closed) return NextResponse.json({ error: closed, closed: true }, { status: 423 })
 
     // (only enforced for clients that say they ran the zone check, so a page
     // opened before this rule shipped doesn't get its orders refused)

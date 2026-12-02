@@ -8,6 +8,7 @@ import PhoneInput from '../../components/PhoneInput'
 import { DASHBOARD_THEMES, useDashboardTheme } from '../../lib/dashboardTheme'
 import './configuracion.css'
 import LyteLeafLoader from '../../components/LyteLeafLoader'
+import StoreOpenControl from '../StoreOpenControl'
 
 // ── SECTION HEADER ─────────────────────────────────────────────
 function SectionHeader({ title, desc, open, onToggle, saved }: {
@@ -276,6 +277,14 @@ function ConfiguracionInner() {
   async function saveGeneral() {
     if (!storeId) return
     setSavingGeneral(true); setError('')
+    // this page holds a copy of the settings from when it opened: take the ones other screens
+    // change (open/closed, cashiers, CXC) as they are now, so saving here doesn't undo them
+    const { data: fresh } = await supabase.from('stores').select('checkout_settings').eq('id', storeId).maybeSingle()
+    const latest = (fresh?.checkout_settings ?? {}) as Record<string, unknown>
+    const others = Object.fromEntries(
+      ['storeClosed', 'storeClosedBy', 'storeClosedAt', 'closedMessage', 'autoClose', 'cxcInSales', 'cajeros', 'cajeroPIN']
+        .filter(k => k in latest).map(k => [k, latest[k]]),
+    )
     const { error: err } = await supabase.from('stores').update({
       name: storeName.trim() || null,
       slug: slug.trim().toLowerCase().replace(/\s+/g, '-') || null,
@@ -291,6 +300,7 @@ function ConfiguracionInner() {
       social_links: socialLinks,
       checkout_settings: {
         ...checkoutSettings,
+        ...others,
         showWhatsappBtn,
         showTrackBtn,
         showMapBtn,
@@ -430,6 +440,9 @@ function ConfiguracionInner() {
             </div>
 
             {/* Operating hours */}
+            <div className="cf-group-label" style={{ marginTop: 6 }}>Tienda abierta o cerrada</div>
+            <div style={{ marginBottom: 16 }}><StoreOpenControl storeId={storeId} /></div>
+
             <div className="cf-group-label" style={{ marginTop: 6 }}>Horas operativas</div>
 
             <div className="cf-hours-grid">

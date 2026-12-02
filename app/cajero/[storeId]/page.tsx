@@ -158,6 +158,11 @@ export default function CajeroPage() {
   const [cxc, setCxc]               = useState<{ open: Order[]; collected: Order[] }>({ open: [], collected: [] })
   // whether what is owed counts in the sales total (a store setting)
   const [cxcInSales, setCxcInSales] = useState(true)
+  // whether the store takes orders (closed by hand or by its hours), and who closed it
+  const [storeState, setStoreState] = useState<{ open: boolean; reason: 'manual' | 'schedule' | null; by: string | null; at: string | null }>({ open: true, reason: null, by: null, at: null })
+  const [storeAsk, setStoreAsk]     = useState(false)
+  const [storeBusy, setStoreBusy]   = useState(false)
+  const [storeError, setStoreError] = useState('')
   const [cxcCollect, setCxcCollect] = useState<{ order: Order; method: string } | null>(null)
   const [cxcSaving, setCxcSaving]   = useState(false)
   const [cxcError, setCxcError]     = useState('')
@@ -194,6 +199,7 @@ export default function CajeroPage() {
       setOrders(json.orders ?? [])
       setCxc(json.cxc ?? { open: [], collected: [] })
       setCxcInSales(json.store?.cxcInSales !== false)
+      setStoreState({ open: json.store?.open !== false, reason: json.store?.closedReason ?? null, by: json.store?.closedBy ?? null, at: json.store?.closedAt ?? null })
       setLastUpdate(new Date())
       return { ok: true }
     } catch {
@@ -385,6 +391,27 @@ export default function CajeroPage() {
       setPayError('Error de conexion. Intentalo de nuevo.')
     } finally {
       setPaySaving(false)
+    }
+  }
+
+  // ── Close or open the store (no new orders while it is closed) ──
+  async function setStoreClosed(closed: boolean) {
+    const pin = sessionStorage.getItem(SESSION_KEY(storeId)) ?? ''
+    setStoreBusy(true); setStoreError('')
+    try {
+      const res = await fetch('/api/caja', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-cajero-pin': pin },
+        body: JSON.stringify({ action: 'set_store_closed', storeId, closed, verifiedBy: cajeraName }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) { setStoreError(json.error ?? 'No se pudo guardar'); return }
+      setStoreAsk(false)
+      doFetch(pin)
+    } catch {
+      setStoreError('Error de conexion. Intentalo de nuevo.')
+    } finally {
+      setStoreBusy(false)
     }
   }
 
@@ -679,6 +706,30 @@ export default function CajeroPage() {
           </div>
         </div>
       </header>
+
+      {/* THE STORE: open (taking orders) or closed */}
+      <div className={`cj-store${storeState.open ? '' : ' closed'}`}>
+        <div className="cj-store-text">
+          {storeState.open
+            ? 'Tienda abierta · recibe pedidos'
+            : storeState.reason === 'schedule'
+              ? 'Tienda cerrada por horario · no recibe pedidos'
+              : <>Tienda cerrada{storeState.by ? <> por <b>{storeState.by}</b></> : null}{storeState.at ? ` · ${when(storeState.at)}` : ''} · no recibe pedidos</>}
+        </div>
+        {(storeState.open || storeState.reason === 'manual') && !storeAsk && (
+          <button className="cj-store-btn" onClick={() => { setStoreError(''); if (storeState.open) setStoreAsk(true); else setStoreClosed(false) }} disabled={storeBusy}>
+            {storeState.open ? 'Cerrar tienda' : 'Abrir tienda'}
+          </button>
+        )}
+        {storeAsk && (
+          <div className="cj-store-ask">
+            <span>¿Seguro? No entrarán más pedidos.</span>
+            <button className="cj-store-btn cj-store-btn--danger" onClick={() => setStoreClosed(true)} disabled={storeBusy}>{storeBusy ? 'Cerrando...' : 'Sí, cerrar'}</button>
+            <button className="cj-store-btn cj-store-btn--ghost" onClick={() => setStoreAsk(false)} disabled={storeBusy}>Cancelar</button>
+          </div>
+        )}
+        {storeError && <div className="cj-store-error">{storeError}</div>}
+      </div>
 
       {!soundOn && (
         <button type="button" className="cj-sound-banner">

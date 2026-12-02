@@ -10,6 +10,10 @@
       "schedule": "5 4 * * *"
     },
     {
+      "path": "/api/proofs-cleanup",
+      "schedule": "0 5 * * *"
+    },
+    {
       "path": "/api/pay/debito/reconcile",
       "schedule": "30 9 * * *"
     }

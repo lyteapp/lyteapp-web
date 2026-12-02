@@ -63,26 +63,31 @@ export default async function StorePage({ params, searchParams }: { params: Prom
 
   if (!store) notFound()
 
-  // Débito inmediato charges into the store's OWN bank account, with the
-  // credentials that store got from BNC itself — a store that turned the
-  // method on without saving them doesn't get it offered to its customers.
-  const pm = store.payment_methods as Record<string, { enabled?: boolean }> | null
-  if (pm && !Array.isArray(pm) && pm.debito_inmediato?.enabled) {
-    const { data: bank } = await supabaseService.from('store_bank_credentials')
-      .select('store_id').eq('store_id', store.id).eq('provider', 'bnc').not('client_id', 'is', null).maybeSingle()
-    if (!bank) store.payment_methods = { ...pm, debito_inmediato: { ...pm.debito_inmediato, enabled: false } }
-  }
-
   const currency = (store.store_currency ?? 'USD') as string
-  const [{ data: products }, { data: categories }, { data: rateRow }, { data: zones }] = await Promise.all([
-    supabase.from('products').select('*')
+  // Everything the store needs goes out in one parallel batch: each extra
+  // sequential Supabase round trip adds its latency to every page view.
+  const pm = store.payment_methods as Record<string, { enabled?: boolean }> | null
+  const needsBankCheck = !!pm && !Array.isArray(pm) && !!pm.debito_inmediato?.enabled
+  const [{ data: products }, { data: categories }, { data: rateRow }, { data: zones }, bankRes] = await Promise.all([
+    supabase.from('products').select('*, product_categories(category_id)')
       .eq('store_id', store.id).eq('is_active', true)
       .order('position', { ascending: true, nullsFirst: false }),
     supabase.from('categories').select('*')
       .eq('store_id', store.id).order('position', { ascending: true }),
     supabaseService.from('exchange_rates').select('rate').eq('currency', currency).maybeSingle(),
     supabaseService.from('delivery_zones').select('*').eq('store_id', store.id),
+    needsBankCheck
+      ? supabaseService.from('store_bank_credentials')
+          .select('store_id').eq('store_id', store.id).eq('provider', 'bnc').not('client_id', 'is', null).maybeSingle()
+      : Promise.resolve(null),
   ])
+
+  // Débito inmediato charges into the store's OWN bank account, with the
+  // credentials that store got from BNC itself — a store that turned the
+  // method on without saving them doesn't get it offered to its customers.
+  if (needsBankCheck && pm && !bankRes?.data) {
+    store.payment_methods = { ...pm, debito_inmediato: { ...pm.debito_inmediato, enabled: false } }
+  }
 
   // The store's own rate when it set one in Ajustes, otherwise today's BCV.
   const cs = (store.checkout_settings ?? {}) as { rateMode?: string; customRate?: unknown }
@@ -93,23 +98,11 @@ export default async function StorePage({ params, searchParams }: { params: Prom
 
   // A product can belong to more than one category via product_categories;
   // category_id stays as a fallback (and as the primary category for older
-  // readers) so this degrades to the old single-category behavior if that
-  // table's migration hasn't landed yet, instead of breaking the storefront.
-  const productIds = (products ?? []).map(p => p.id)
-  const categoryIdsByProduct: Record<string, string[]> = {}
-  if (productIds.length > 0) {
-    const { data: pcRows } = await supabase
-      .from('product_categories')
-      .select('product_id, category_id')
-      .in('product_id', productIds)
-    for (const row of pcRows ?? []) {
-      (categoryIdsByProduct[row.product_id] ??= []).push(row.category_id)
-    }
-  }
-  const productsWithCategories = (products ?? []).map(p => ({
-    ...p,
-    category_ids: categoryIdsByProduct[p.id] ?? (p.category_id ? [p.category_id] : []),
-  }))
+  // readers).
+  const productsWithCategories = (products ?? []).map(({ product_categories, ...p }) => {
+    const ids = ((product_categories ?? []) as { category_id: string }[]).map(r => r.category_id)
+    return { ...p, category_ids: ids.length ? ids : (p.category_id ? [p.category_id] : []) }
+  })
 
   // Logo loading screen, in the server HTML so it covers the very first
   // paint — StoreShell fades it out once fonts, the banner/logo and the

@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { collectedLines } from '../../lib/cxc'
 
 const supa = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -9,7 +10,7 @@ const supa = createClient(
 type Cajera = { id: string; name: string; pin: string }
 
 type VerifyResult =
-  | { store: { id: string; name: string }; cajera: Cajera | null; denied: false }
+  | { store: { id: string; name: string; cxcInSales: boolean }; cajera: Cajera | null; denied: false }
   | { store: null; cajera: null; denied: boolean }
 
 async function verifyPin(storeId: string, pin: string): Promise<VerifyResult> {
@@ -23,12 +24,14 @@ async function verifyPin(storeId: string, pin: string): Promise<VerifyResult> {
 
   const cs = (store.checkout_settings as Record<string, unknown> | null) ?? {}
   const cajeras = (cs.cajeros as Cajera[] | undefined) ?? []
+  // whether money still owed (CXC) counts in the sales total: on unless the store turned it off
+  const cxcInSales = cs.cxcInSales !== false
 
   // Multi-cashier mode: match by individual PIN
   if (cajeras.length > 0) {
     const matched = cajeras.find(c => c.pin === pin)
     if (!matched) return { store: null, cajera: null, denied: true }
-    return { store: { id: store.id, name: store.name }, cajera: matched, denied: false }
+    return { store: { id: store.id, name: store.name, cxcInSales }, cajera: matched, denied: false }
   }
 
   // Legacy single-PIN mode
@@ -37,7 +40,7 @@ async function verifyPin(storeId: string, pin: string): Promise<VerifyResult> {
     return { store: null, cajera: null, denied: true }
   }
 
-  return { store: { id: store.id, name: store.name }, cajera: null, denied: false }
+  return { store: { id: store.id, name: store.name, cxcInSales }, cajera: null, denied: false }
 }
 
 async function hasCajaPin(storeId: string) {
@@ -70,20 +73,35 @@ export async function GET(req: Request) {
 
   const { data: orders } = await supa
     .from('orders')
-    .select('id,customer_name,customer_phone,payment_method,payment_proof_url,payment_status,payment_verified_by,payment_split,payment_modified_by,payment_modified_at,payment_note,payment_note_by,payment_note_at,total,status,created_at,delivery_type,order_number,cash_call_at,from_kiosk')
+    .select('id,customer_name,customer_phone,payment_method,payment_proof_url,payment_status,payment_verified_by,payment_split,payment_modified_by,payment_modified_at,payment_note,payment_note_by,payment_note_at,total,status,created_at,delivery_type,order_number,cash_call_at,from_kiosk,cxc_amount,cxc_by,cxc_at,cxc_collected_at,cxc_collected_by,cxc_collected_method')
     .eq('store_id', storeId)
     .order('created_at', { ascending: false })
     .limit(500)
+
+  // Accounts receivable (CXC): everything still owed, whatever its date, and what was
+  // collected in the last 30 days
+  const CXC_COLS = 'id,customer_name,customer_phone,payment_method,payment_split,total,status,created_at,order_number,payment_note,payment_note_by,cxc_amount,cxc_by,cxc_at,cxc_collected_at,cxc_collected_by,cxc_collected_method'
+  const since = new Date(Date.now() - 30 * 86_400_000).toISOString()
+  const [{ data: cxcOpen }, { data: cxcDone }] = await Promise.all([
+    supa.from('orders').select(CXC_COLS).eq('store_id', storeId)
+      .not('cxc_amount', 'is', null).is('cxc_collected_at', null).neq('status', 'cancelled')
+      .order('cxc_at', { ascending: true }).limit(300),
+    supa.from('orders').select(CXC_COLS).eq('store_id', storeId)
+      .not('cxc_collected_at', 'is', null).gte('cxc_collected_at', since)
+      .order('cxc_collected_at', { ascending: false }).limit(100),
+  ])
 
   return Response.json({
     store: result.store,
     cajera: result.cajera,
     orders: orders ?? [],
+    cxc: { open: cxcOpen ?? [], collected: cxcDone ?? [] },
   })
 }
 
-// The ways Caja can record a payment (the labels the Caja screens know)
-const PAY_METHODS = ['Efectivo USD', 'Efectivo Bs', 'Punto de Venta', 'Pago Móvil', 'Transferencia Bs', 'Zelle', 'USDT', 'Binance Pay']
+// The ways Caja can record a payment (the labels the Caja screens know).
+// CXC = left to pay later (accounts receivable)
+const PAY_METHODS = ['Efectivo USD', 'Efectivo Bs', 'Punto de Venta', 'Pago Móvil', 'Transferencia Bs', 'Zelle', 'USDT', 'Binance Pay', 'CXC']
 
 type PayLine = { method: string; amount: number }
 
@@ -115,7 +133,7 @@ async function setPayment(req: Request, body: Record<string, unknown>) {
   if (!result.store) return Response.json({ error: 'Tienda no encontrada' }, { status: 404 })
 
   const { data: order } = await supa.from('orders')
-    .select('store_id, status, total, cash_call_at, delivery_type, payment_status, payment_verified_by, payment_split')
+    .select('store_id, status, total, cash_call_at, delivery_type, payment_status, payment_verified_by, payment_split, cxc_amount, cxc_collected_at')
     .eq('id', orderId).maybeSingle()
   if (!order || order.store_id !== storeId) return Response.json({ error: 'Not found' }, { status: 404 })
   if (order.status === 'cancelled') return Response.json({ error: 'El pedido está cancelado' }, { status: 400 })
@@ -141,9 +159,65 @@ async function setPayment(req: Request, body: Record<string, unknown>) {
     if (order.cash_call_at && order.delivery_type !== 'delivery' && order.status === 'pending') update.status = 'confirmed'
   }
 
+  // Accounts receivable: the CXC part is what is still owed, and the cashier who set it is kept.
+  // The same amount saved again by someone else keeps the original name and date.
+  const cxcLine = split.find(l => l.method === 'CXC')
+  const openBefore = order.cxc_amount != null && !order.cxc_collected_at
+  if (cxcLine) {
+    if (!(openBefore && Math.round(Number(order.cxc_amount) * 100) === Math.round(cxcLine.amount * 100))) {
+      Object.assign(update, {
+        cxc_amount: cxcLine.amount, cxc_by: who, cxc_at: new Date().toISOString(),
+        cxc_collected_at: null, cxc_collected_by: null, cxc_collected_method: null,
+      })
+    }
+  } else if (openBefore) {
+    // taken off CXC before anything was collected
+    Object.assign(update, { cxc_amount: null, cxc_by: null, cxc_at: null })
+  }
+
   const { error } = await supa.from('orders').update(update).eq('id', orderId)
   if (error) return Response.json({ error: 'No se pudo guardar el pago' }, { status: 500 })
   return Response.json({ ok: true, by: who, modified: wasRecorded, update })
+}
+
+// Money owed (CXC) is collected: its part of the payment becomes the method it was paid with,
+// and who collected it, when and how stay on the order
+async function collectCxc(req: Request, body: Record<string, unknown>) {
+  const { orderId, storeId, verifiedBy, method } = body as { orderId?: string; storeId?: string; verifiedBy?: string; method?: string }
+  if (!orderId || !storeId || typeof method !== 'string' || method === 'CXC' || !PAY_METHODS.includes(method)) {
+    return Response.json({ error: 'Missing fields' }, { status: 400 })
+  }
+
+  const pin = req.headers.get('x-cajero-pin') ?? ''
+  const result = await verifyPin(storeId, pin)
+  if (result.denied) return Response.json({ error: 'PIN incorrecto' }, { status: 401 })
+  if (!result.store) return Response.json({ error: 'Tienda no encontrada' }, { status: 404 })
+
+  const { data: order } = await supa.from('orders')
+    .select('store_id, status, total, payment_method, payment_split, cxc_amount, cxc_collected_at')
+    .eq('id', orderId).maybeSingle()
+  if (!order || order.store_id !== storeId) return Response.json({ error: 'Not found' }, { status: 404 })
+  if (order.status === 'cancelled') return Response.json({ error: 'El pedido está cancelado' }, { status: 400 })
+  if (order.cxc_amount == null || order.cxc_collected_at) {
+    return Response.json({ error: 'Esta cuenta por cobrar ya no está pendiente' }, { status: 409 })
+  }
+
+  const merged = parseSplit(collectedLines(order, method))
+  if (!merged) return Response.json({ error: 'No se pudo registrar el cobro' }, { status: 400 })
+
+  const who = result.cajera?.name || verifiedBy || 'Caja'
+  const update = {
+    payment_method: merged.length > 1 ? 'Mixto' : merged[0].method,
+    payment_split: merged.length > 1 ? merged : null,
+    cxc_collected_at: new Date().toISOString(),
+    cxc_collected_by: who,
+    cxc_collected_method: method,
+  }
+  // only if nobody collected it in the meantime
+  const { data: done, error } = await supa.from('orders').update(update).eq('id', orderId).is('cxc_collected_at', null).select('id')
+  if (error) return Response.json({ error: 'No se pudo registrar el cobro' }, { status: 500 })
+  if (!done?.length) return Response.json({ error: 'Esta cuenta por cobrar ya no está pendiente' }, { status: 409 })
+  return Response.json({ ok: true, by: who, update })
 }
 
 // A note on an order's payment, left by the cashier (an empty note removes it)
@@ -174,6 +248,7 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => null)
   if (!body) return Response.json({ error: 'Invalid body' }, { status: 400 })
   if (body.action === 'set_payment') return setPayment(req, body)
+  if (body.action === 'cxc_collect') return collectCxc(req, body)
   if (body.action === 'set_note') return setNote(req, body)
 
   const { orderId, status, storeId, verifiedBy, source } = body

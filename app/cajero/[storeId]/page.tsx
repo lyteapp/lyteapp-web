@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams } from 'next/navigation'
 import './cajero.css'
+import { isOpenCxc, salesSummary, CXC } from '../../lib/cxc'
 
 type Order = {
   id: string
@@ -29,6 +30,13 @@ type Order = {
   cash_call_at?: string | null
   /** placed at a kiosk: the customer is waiting there */
   from_kiosk?: boolean
+  /** accounts receivable (CXC): what is owed, who set it and when; then who collected it and how */
+  cxc_amount?: number | null
+  cxc_by?: string | null
+  cxc_at?: string | null
+  cxc_collected_at?: string | null
+  cxc_collected_by?: string | null
+  cxc_collected_method?: string | null
 }
 
 type SelectedOptions = {
@@ -86,12 +94,13 @@ const METHOD_CURRENCY: Record<string, { label: string; currency: string; symbol:
   'usdt':             { label: 'USDT',             currency: 'USDT', symbol: '₮' },
   'binance':          { label: 'Binance Pay',      currency: 'USDT', symbol: '₮' },
   'binance pay':      { label: 'Binance Pay',      currency: 'USDT', symbol: '₮' },
+  'cxc':              { label: 'CXC',              currency: 'USD', symbol: '$'  },
 }
 
-function whatsappUrl(phone: string) {
+function whatsappUrl(phone: string, text?: string) {
   let num = phone.replace(/[^\d]/g, '')
   if (num.startsWith('0')) num = '58' + num.slice(1)
-  return `https://wa.me/${num}`
+  return `https://wa.me/${num}${text ? `?text=${encodeURIComponent(text)}` : ''}`
 }
 
 function getCurrencyInfo(method: string | null) {
@@ -99,8 +108,12 @@ function getCurrencyInfo(method: string | null) {
   return METHOD_CURRENCY[method.toLowerCase().trim()] ?? { label: method, currency: 'USD', symbol: '$' }
 }
 
-// The ways a payment can be recorded (same list the server accepts)
-const PAY_METHODS = ['Efectivo USD', 'Efectivo Bs', 'Punto de Venta', 'Pago Móvil', 'Transferencia Bs', 'Zelle', 'USDT', 'Binance Pay']
+// The ways a payment can be recorded (same list the server accepts); CXC = pay later
+const PAY_METHODS = ['Efectivo USD', 'Efectivo Bs', 'Punto de Venta', 'Pago Móvil', 'Transferencia Bs', 'Zelle', 'USDT', 'Binance Pay', CXC]
+// what each option is called in the pickers
+const METHOD_LABEL = (m: string) => (m === CXC ? 'CXC · Cuenta por cobrar' : m)
+// a CXC is paid later with any real method
+const COLLECT_METHODS = PAY_METHODS.filter(m => m !== CXC)
 const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
 function canonicalMethod(m: string | null) {
   const k = plain(m ?? '')
@@ -120,6 +133,12 @@ function isToday(iso: string) {
 const SESSION_KEY    = (id: string) => `cajero-pin-${id}`
 const SESSION_CAJERA = (id: string) => `cajero-name-${id}`
 
+const when = (iso: string) => new Date(iso).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+function daysAgo(iso: string) {
+  const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)
+  return d <= 0 ? 'hoy' : d === 1 ? 'hace 1 día' : `hace ${d} días`
+}
+
 export default function CajeroPage() {
   const params  = useParams()
   const storeId = params.storeId as string
@@ -135,6 +154,13 @@ export default function CajeroPage() {
   const [storeName, setStoreName]   = useState('')
   const [cajeraName, setCajeraName] = useState('')
   const [orders, setOrders]         = useState<Order[]>([])
+  // accounts receivable (CXC): all still owed, and collected in the last 30 days
+  const [cxc, setCxc]               = useState<{ open: Order[]; collected: Order[] }>({ open: [], collected: [] })
+  // whether what is owed counts in the sales total (a store setting)
+  const [cxcInSales, setCxcInSales] = useState(true)
+  const [cxcCollect, setCxcCollect] = useState<{ order: Order; method: string } | null>(null)
+  const [cxcSaving, setCxcSaving]   = useState(false)
+  const [cxcError, setCxcError]     = useState('')
   const [lastUpdate, setLastUpdate] = useState<Date>(new Date())
   const [bcvRate, setBcvRate]       = useState<number>(0)
   const [lightbox, setLightbox]     = useState<string | null>(null)
@@ -166,6 +192,8 @@ export default function CajeroPage() {
       setStoreName(json.store?.name ?? '')
       if (json.cajera?.name) setCajeraName(json.cajera.name)
       setOrders(json.orders ?? [])
+      setCxc(json.cxc ?? { open: [], collected: [] })
+      setCxcInSales(json.store?.cxcInSales !== false)
       setLastUpdate(new Date())
       return { ok: true }
     } catch {
@@ -352,10 +380,44 @@ export default function CajeroPage() {
       if (!res.ok) { setPayError(json.error ?? 'No se pudo guardar el pago'); return }
       setOrders(prev => prev.map(o => o.id === order.id ? { ...o, ...json.update } : o))
       setPayEdit(null)
+      doFetch(pin) // brings the accounts receivable list up to date too
     } catch {
       setPayError('Error de conexion. Intentalo de nuevo.')
     } finally {
       setPaySaving(false)
+    }
+  }
+
+  // ── Accounts receivable (CXC): collect what a customer owes ──
+  function openCxcCollect(order: Order, e?: React.MouseEvent) {
+    e?.stopPropagation()
+    setCxcError('')
+    setCxcCollect({ order, method: 'Efectivo USD' })
+  }
+
+  async function saveCxcCollect() {
+    if (!cxcCollect) return
+    const { order, method } = cxcCollect
+    const pin = sessionStorage.getItem(SESSION_KEY(storeId)) ?? ''
+    setCxcSaving(true); setCxcError('')
+    try {
+      const res = await fetch('/api/caja', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-cajero-pin': pin },
+        body: JSON.stringify({ action: 'cxc_collect', orderId: order.id, storeId, method, verifiedBy: cajeraName }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) { setCxcError(json.error ?? 'No se pudo registrar el cobro'); if (res.status === 409) doFetch(pin); return }
+      setOrders(prev => prev.map(o => o.id === order.id ? { ...o, ...json.update } : o))
+      setCxc(prev => ({
+        open: prev.open.filter(o => o.id !== order.id),
+        collected: [{ ...order, ...json.update }, ...prev.collected.filter(o => o.id !== order.id)],
+      }))
+      setCxcCollect(null)
+    } catch {
+      setCxcError('Error de conexion. Intentalo de nuevo.')
+    } finally {
+      setCxcSaving(false)
     }
   }
 
@@ -585,6 +647,13 @@ export default function CajeroPage() {
     }, {} as Record<string, { label: string; currency: string; symbol: string; total: number }>)
   )
 
+  // today's sales (what is owed on CXC left out when the store prefers) and everything still owed
+  const sales = salesSummary(todayOrders, cxcInSales)
+  const openOwed = cxc.open.reduce((a, o) => a + Number(o.cxc_amount ?? 0), 0)
+  const collectedToday = cxc.collected.filter(o => o.cxc_collected_at && isToday(o.cxc_collected_at)).reduce((a, o) => a + Number(o.cxc_amount ?? 0), 0)
+  const cxcReminder = (o: Order) =>
+    `Hola ${o.customer_name}, te escribimos de ${storeName}. Te recordamos que tienes un pago pendiente de $${Number(o.cxc_amount).toFixed(2)}${o.order_number != null ? ` (pedido #${o.order_number})` : ''}. ¿Cuándo podrías cancelarlo? Gracias.`
+
   const payTotal = payEdit ? Number(payEdit.order.total) : 0
   const payRemaining = payEdit ? Math.round((payTotal - payEdit.lines.reduce((a, l) => a + (num(l.amount) || 0), 0)) * 100) / 100 : 0
 
@@ -680,11 +749,81 @@ export default function CajeroPage() {
         </div>
       )}
 
+      {/* ACCOUNTS RECEIVABLE (CXC): what customers still owe, kept until collected */}
+      {(cxc.open.length > 0 || cxc.collected.length > 0) && (
+        <div className="cj-cxc">
+          <div className="cj-cxc-head">
+            <div className="cj-cxc-title">Cuentas por cobrar</div>
+            <div className="cj-cxc-total">${openOwed.toFixed(2)} · {cxc.open.length}</div>
+          </div>
+          {cxc.open.length === 0 ? (
+            <div className="cj-cxc-empty">No hay cuentas pendientes.</div>
+          ) : cxc.open.map(o => (
+            <div key={o.id} className="cj-cxc-row">
+              <div className="cj-cxc-main">
+                <div className="cj-cxc-name">{o.customer_name}{o.order_number != null ? <span> · #{o.order_number}</span> : null}</div>
+                <div className="cj-cxc-meta">
+                  Puesta por <b>{o.cxc_by ?? 'Caja'}</b>{o.cxc_at ? <> · {when(o.cxc_at)} · {daysAgo(o.cxc_at)}</> : null}
+                </div>
+                {o.payment_note && (
+                  <div className="cj-cxc-note">Nota: {o.payment_note}{o.payment_note_by ? <em> — {o.payment_note_by}</em> : null}</div>
+                )}
+              </div>
+              <div className="cj-cxc-side">
+                <div className="cj-cxc-amount">${Number(o.cxc_amount).toFixed(2)}</div>
+                <div className="cj-cxc-actions">
+                  <button className="cj-cxc-btn" onClick={e => openCxcCollect(o, e)}>Cobrar</button>
+                  <button className="cj-note-btn" onClick={e => openOrder(o, e)}>Ver pedido</button>
+                  <button className="cj-note-btn" onClick={e => openNoteEditor(o, e)}>{o.payment_note ? 'Editar nota' : '+ Nota'}</button>
+                  {o.customer_phone && (
+                    <a className="cj-note-btn" href={whatsappUrl(o.customer_phone, cxcReminder(o))} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}>WhatsApp</a>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+          {cxc.collected.length > 0 && (
+            <details className="cj-cxc-done">
+              <summary>Cobradas en los últimos 30 días · {cxc.collected.length}{collectedToday > 0 ? ` · hoy $${collectedToday.toFixed(2)}` : ''}</summary>
+              {cxc.collected.map(o => (
+                <div key={o.id} className="cj-cxc-row cj-cxc-row--done">
+                  <div className="cj-cxc-main">
+                    <div className="cj-cxc-name">{o.customer_name}{o.order_number != null ? <span> · #{o.order_number}</span> : null}</div>
+                    <div className="cj-cxc-meta">
+                      Puesta por <b>{o.cxc_by ?? 'Caja'}</b> · cobrada por <b>{o.cxc_collected_by ?? 'Caja'}</b>
+                      {o.cxc_collected_at ? <> · {when(o.cxc_collected_at)}</> : null}{o.cxc_collected_method ? <> · {o.cxc_collected_method}</> : null}
+                    </div>
+                  </div>
+                  <div className="cj-cxc-side"><div className="cj-cxc-amount">${Number(o.cxc_amount).toFixed(2)}</div></div>
+                </div>
+              ))}
+            </details>
+          )}
+        </div>
+      )}
+
       {/* ORDER LIST */}
       <div className="cj-view">
         <div className="cj-list-header">
           {todayOrders.length} pedido{todayOrders.length !== 1 ? 's' : ''} hoy
         </div>
+
+        {(todayOrders.length > 0 || openOwed > 0) && (
+          <div className="cj-sum">
+            <div className="cj-sum-card">
+              <div className="cj-sum-label">Total vendido</div>
+              <div className="cj-sum-amount">${sales.sold.toFixed(2)}</div>
+              {!cxcInSales && sales.owed > 0 && <div className="cj-sum-sub">sin contar ${sales.owed.toFixed(2)} por cobrar</div>}
+            </div>
+            {openOwed > 0 && (
+              <div className="cj-sum-card cj-sum-card--cxc">
+                <div className="cj-sum-label">CXC por cobrar</div>
+                <div className="cj-sum-amount">${openOwed.toFixed(2)}</div>
+                <div className="cj-sum-sub">{cxc.open.length} cuenta{cxc.open.length !== 1 ? 's' : ''}</div>
+              </div>
+            )}
+          </div>
+        )}
 
         {methodTotals.length > 0 && (
           <div className="cj-totals">
@@ -784,6 +923,13 @@ export default function CajeroPage() {
                         )}
                       </div>
                     )}
+                    {order.cxc_amount != null && (
+                      <div className={`cj-cxc-badge${order.cxc_collected_at ? ' done' : ''}`}>
+                        {order.cxc_collected_at
+                          ? <>CXC cobrada por <b>{order.cxc_collected_by ?? 'Caja'}</b> · {order.cxc_collected_method} · {when(order.cxc_collected_at)}</>
+                          : <>CXC <b>${Number(order.cxc_amount).toFixed(2)}</b> por cobrar · puesta por <b>{order.cxc_by ?? 'Caja'}</b>{order.cxc_at ? <> · {when(order.cxc_at)}</> : null}</>}
+                      </div>
+                    )}
                     {order.payment_verified_by ? (
                       <div className="cj-footer-row">
                         <div className="cj-verified-badge">
@@ -804,6 +950,11 @@ export default function CajeroPage() {
                           {verifying.has(order.id) ? 'Verificando...' : 'Verificar pago'}
                         </button>
                         <button className="cj-mixed-btn" onClick={e => openPayEditor(order, e)}>Pago mixto</button>
+                      </div>
+                    )}
+                    {isOpenCxc(order) && (
+                      <div className="cj-footer-row">
+                        <button className="cj-cxc-btn cj-cxc-btn--wide" onClick={e => openCxcCollect(order, e)}>Cobrar CXC ${Number(order.cxc_amount).toFixed(2)}</button>
                       </div>
                     )}
                     <div className="cj-footer-links">
@@ -836,7 +987,7 @@ export default function CajeroPage() {
               return (
                 <div className="cj-pay-line" key={i}>
                   <select className="cj-pay-select" value={l.method} onChange={e => setPayLine(i, { method: e.target.value })}>
-                    {PAY_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
+                    {PAY_METHODS.map(m => <option key={m} value={m}>{METHOD_LABEL(m)}</option>)}
                   </select>
                   <div className="cj-pay-amount-wrap">
                     <span>$</span>
@@ -853,7 +1004,11 @@ export default function CajeroPage() {
                     <button className="cj-pay-del" aria-label="Quitar" onClick={() => setPayEdit(p => p && { ...p, lines: balanceLines(p.lines.filter((_, j) => j !== i), Number(p.order.total), -1) })}>×</button>
                   )}
                   {amt > 0 && (
-                    <div className="cj-pay-guide">Cobrar <strong>{lineAmount({ method: l.method, amount: amt })}</strong></div>
+                    <div className="cj-pay-guide">
+                      {l.method === CXC
+                        ? <>Queda por cobrar <strong>${amt.toFixed(2)}</strong></>
+                        : <>Cobrar <strong>{lineAmount({ method: l.method, amount: amt })}</strong></>}
+                    </div>
                   )}
                 </div>
               )
@@ -868,6 +1023,9 @@ export default function CajeroPage() {
                 ? 'La suma coincide con el total'
                 : payRemaining > 0 ? `Faltan $${payRemaining.toFixed(2)}` : `Te pasas por $${Math.abs(payRemaining).toFixed(2)}`}
             </div>
+            {payEdit.lines.some(l => l.method === CXC) && (
+              <div className="cj-modal-note">La parte en CXC queda en Cuentas por cobrar, puesta por {cajeraName || 'Caja'}, hasta que se cobre.</div>
+            )}
             {isRecorded(payEdit.order) && (
               <div className="cj-modal-note">Quedará marcado como MODIFICADO POR {cajeraName || 'Caja'}.</div>
             )}
@@ -878,6 +1036,33 @@ export default function CajeroPage() {
               <button className="cj-modal-save" disabled={paySaving || Math.abs(payRemaining) >= 0.01} onClick={savePayment}>
                 {paySaving ? 'Guardando...' : 'Guardar pago'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* COLLECT AN ACCOUNT RECEIVABLE (CXC): what it is paid with becomes the payment method */}
+      {cxcCollect && (
+        <div className="cj-modal" onClick={() => { if (!cxcSaving) setCxcCollect(null) }}>
+          <div className="cj-modal-card" onClick={e => e.stopPropagation()}>
+            <div className="cj-modal-title">Cobrar cuenta por cobrar</div>
+            <div className="cj-modal-sub">
+              {cxcCollect.order.customer_name}{cxcCollect.order.order_number != null ? ` · #${cxcCollect.order.order_number}` : ''} · Debe <strong>${Number(cxcCollect.order.cxc_amount).toFixed(2)}</strong>
+            </div>
+            {cxcCollect.order.cxc_by && (
+              <div className="cj-modal-hint">Puesta en CXC por {cxcCollect.order.cxc_by}{cxcCollect.order.cxc_at ? ` · ${when(cxcCollect.order.cxc_at)}` : ''}</div>
+            )}
+            <div className="cj-pay-line cj-pay-line--one">
+              <select className="cj-pay-select" value={cxcCollect.method} onChange={e => setCxcCollect(c => c && { ...c, method: e.target.value })}>
+                {COLLECT_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
+              </select>
+              <div className="cj-pay-guide">Cobrar <strong>{lineAmount({ method: cxcCollect.method, amount: Number(cxcCollect.order.cxc_amount) })}</strong></div>
+            </div>
+            <div className="cj-modal-note">Queda registrado como cobrado por {cajeraName || 'Caja'}.</div>
+            {cxcError && <div className="cj-pin-error">{cxcError}</div>}
+            <div className="cj-modal-actions">
+              <button className="cj-modal-cancel" disabled={cxcSaving} onClick={() => setCxcCollect(null)}>Cancelar</button>
+              <button className="cj-modal-save" disabled={cxcSaving} onClick={saveCxcCollect}>{cxcSaving ? 'Guardando...' : 'Registrar cobro'}</button>
             </div>
           </div>
         </div>

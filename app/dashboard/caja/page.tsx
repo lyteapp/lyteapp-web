@@ -6,6 +6,7 @@ import { supabase } from '../../lib/supabase'
 import { useDashboardStore } from '../../lib/DashboardStoreProvider'
 import './caja.css'
 import LyteLeafLoader from '../../components/LyteLeafLoader'
+import { salesSummary } from '../../lib/cxc'
 
 type Order = {
   id: string
@@ -19,6 +20,14 @@ type Order = {
   payment_modified_at?: string | null
   payment_note?: string | null
   payment_note_by?: string | null
+  /** accounts receivable (CXC): what is owed, who set it and when */
+  cxc_amount?: number | null
+  cxc_by?: string | null
+  cxc_at?: string | null
+  cxc_collected_at?: string | null
+  cxc_collected_by?: string | null
+  cxc_collected_method?: string | null
+  order_number?: number | null
   total: number
   status: string
   created_at: string
@@ -153,6 +162,8 @@ export default function CajaPage() {
 
   // Orders state
   const [orders, setOrders]         = useState<Order[]>([])
+  // accounts receivable still open, whatever their date
+  const [cxcOpen, setCxcOpen]       = useState<Order[]>([])
   const [bcvRate, setBcvRate]       = useState<number>(0)
   const [lightbox, setLightbox]     = useState<string | null>(null)
   const [dateFrom, setDateFrom]         = useState<Date>(() => startOfDay(new Date()))
@@ -169,12 +180,21 @@ export default function CajaPage() {
     const since = new Date(); since.setDate(since.getDate() - 90)
     const { data } = await supabase
       .from('orders')
-      .select('id,customer_name,customer_phone,payment_method,payment_proof_url,payment_verified_by,payment_split,payment_modified_by,payment_modified_at,payment_note,payment_note_by,total,status,created_at')
+      .select('id,customer_name,customer_phone,payment_method,payment_proof_url,payment_verified_by,payment_split,payment_modified_by,payment_modified_at,payment_note,payment_note_by,total,status,created_at,cxc_amount,cxc_by,cxc_at,cxc_collected_at,cxc_collected_by,cxc_collected_method')
       .eq('store_id', sid)
       .gte('created_at', since.toISOString())
       .order('created_at', { ascending: false })
       .limit(5000)
     setOrders(data ?? [])
+    const { data: open } = await supabase
+      .from('orders')
+      .select('id,customer_name,customer_phone,payment_method,total,status,created_at,order_number,payment_note,payment_note_by,cxc_amount,cxc_by,cxc_at')
+      .eq('store_id', sid)
+      .not('cxc_amount', 'is', null)
+      .is('cxc_collected_at', null)
+      .neq('status', 'cancelled')
+      .order('cxc_at', { ascending: true })
+    setCxcOpen((open ?? []) as Order[])
   }, [])
 
   // Initial load
@@ -235,6 +255,16 @@ export default function CajaPage() {
     showToast('Cajera eliminada')
   }
 
+  // Whether what customers still owe (CXC) counts in the sales total (on unless the store turned it off)
+  const cxcInSales = checkoutSettings.cxcInSales !== false
+  async function toggleCxcInSales() {
+    if (!storeId) return
+    const newCs = { ...checkoutSettings, cxcInSales: !cxcInSales }
+    await supabase.from('stores').update({ checkout_settings: newCs }).eq('id', storeId)
+    setCheckoutSettings(newCs)
+    showToast(!cxcInSales ? 'La CXC cuenta en la venta' : 'La CXC no cuenta hasta cobrarse')
+  }
+
   function copyCajeroLink() {
     if (!cajeroUrl) return
     navigator.clipboard.writeText(cajeroUrl)
@@ -274,6 +304,10 @@ export default function CajaPage() {
   )
 
   if (loading) return <div className="cx-spinner-wrap"><LyteLeafLoader size={48} /></div>
+
+  const sales = salesSummary(filteredOrders, cxcInSales)
+  const owedTotal = cxcOpen.reduce((a, o) => a + Number(o.cxc_amount ?? 0), 0)
+  const when = (iso: string) => new Date(iso).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
   return (
     <div className="cx-root">
@@ -320,6 +354,22 @@ export default function CajaPage() {
           )}
 
           {/* Per-method totals */}
+          {(filteredOrders.length > 0 || owedTotal > 0) && (
+            <div className="cx-day-totals">
+              <div className="cx-day-total-card" style={{ background: '#0F172A', borderColor: '#0F172A' }}>
+                <div className="cx-day-total-label" style={{ color: 'rgba(255,255,255,0.7)' }}>Total vendido</div>
+                <div className="cx-day-total-amount" style={{ color: '#fff' }}>${sales.sold.toFixed(2)}</div>
+                {!cxcInSales && sales.owed > 0 && <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.7)' }}>sin contar ${sales.owed.toFixed(2)} por cobrar</div>}
+              </div>
+              {owedTotal > 0 && (
+                <div className="cx-day-total-card" style={{ background: '#FFFBEB', borderColor: '#FDE68A' }}>
+                  <div className="cx-day-total-label" style={{ color: '#92400E' }}>CXC por cobrar</div>
+                  <div className="cx-day-total-amount" style={{ color: '#92400E' }}>${owedTotal.toFixed(2)}</div>
+                  <div style={{ fontSize: 11, color: '#92400E' }}>{cxcOpen.length} cuenta{cxcOpen.length !== 1 ? 's' : ''}</div>
+                </div>
+              )}
+            </div>
+          )}
           {filteredOrders.length > 0 && (
             <div className="cx-day-totals">
               {methodTotals.map(m => {
@@ -336,6 +386,23 @@ export default function CajaPage() {
                   </div>
                 )
               })}
+            </div>
+          )}
+
+          {/* Cuentas por cobrar pendientes: quién las puso y desde cuándo */}
+          {cxcOpen.length > 0 && (
+            <div style={{ border: '1.5px solid #FDE68A', borderRadius: 12, overflow: 'hidden', marginBottom: 12 }}>
+              <div style={{ background: '#FFFBEB', padding: '9px 14px', fontSize: 11, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#92400E' }}>Cuentas por cobrar pendientes</div>
+              {cxcOpen.map(o => (
+                <div key={o.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '10px 14px', borderTop: '1px solid #FEF3C7' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: '#0F172A' }}>{o.customer_name}{o.order_number != null ? ` \u00b7 #${o.order_number}` : ''}</div>
+                    <div style={{ fontSize: 12, color: '#64748B' }}>Puesta por <b style={{ color: '#0F172A' }}>{o.cxc_by ?? 'Caja'}</b>{o.cxc_at ? ` \u00b7 ${when(o.cxc_at)}` : ''}</div>
+                    {o.payment_note && <div style={{ fontSize: 12, color: '#334155', marginTop: 2 }}>Nota: {o.payment_note}{o.payment_note_by ? ` \u2014 ${o.payment_note_by}` : ''}</div>}
+                  </div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: '#B45309', flexShrink: 0 }}>${Number(o.cxc_amount).toFixed(2)}</div>
+                </div>
+              ))}
             </div>
           )}
 
@@ -393,6 +460,13 @@ export default function CajaPage() {
                       )}
                       {order.payment_note && (
                         <span className="cx-pay-note">Nota: {order.payment_note}{order.payment_note_by ? ` — ${order.payment_note_by}` : ''}</span>
+                      )}
+                      {order.cxc_amount != null && (
+                        <span className="cx-pay-note" style={{ background: order.cxc_collected_at ? '#DCFCE7' : '#FEF3C7', color: order.cxc_collected_at ? '#166534' : '#92400E' }}>
+                          {order.cxc_collected_at
+                            ? `CXC cobrada por ${order.cxc_collected_by ?? 'Caja'} · ${order.cxc_collected_method ?? ''} · ${when(order.cxc_collected_at)}`
+                            : `CXC $${Number(order.cxc_amount).toFixed(2)} por cobrar · puesta por ${order.cxc_by ?? 'Caja'}${order.cxc_at ? ` · ${when(order.cxc_at)}` : ''}`}
+                        </span>
                       )}
                     </div>
                     <div className="cx-pay-right">
@@ -462,6 +536,27 @@ export default function CajaPage() {
                     Abrir
                   </a>
                 </div>
+              </div>
+
+              {/* Cuentas por cobrar */}
+              <div className="cx-breakdown-section">
+                <div className="cx-breakdown-title">Cuentas por cobrar (CXC)</div>
+                <div style={{ fontSize: 13, color: '#64748B' }}>Cuando una cajera deja un pago por cobrar, queda en Caja con su nombre hasta que se cobre.</div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={cxcInSales}
+                  onClick={toggleCxcInSales}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, textAlign: 'left', width: '100%', background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 10, padding: '12px 14px', cursor: 'pointer', fontFamily: 'inherit' }}
+                >
+                  <span>
+                    <strong style={{ display: 'block', fontSize: 13, color: '#0F172A' }}>Contar la CXC en el total de la venta</strong>
+                    <span style={{ fontSize: 12, color: '#64748B' }}>{cxcInSales ? 'Lo que está por cobrar suma al total vendido.' : 'Lo que está por cobrar no suma al total vendido hasta que se cobre.'}</span>
+                  </span>
+                  <span style={{ width: 44, height: 26, borderRadius: 13, background: cxcInSales ? 'var(--lyte-navy)' : '#CBD5E1', position: 'relative', flexShrink: 0, transition: 'background 0.2s' }}>
+                    <span style={{ position: 'absolute', top: 3, left: cxcInSales ? 21 : 3, width: 20, height: 20, borderRadius: '50%', background: '#fff', transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.3)' }} />
+                  </span>
+                </button>
               </div>
 
               {/* Cajeras */}

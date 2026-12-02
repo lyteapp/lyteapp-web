@@ -9,7 +9,7 @@ import { useT } from '../lib/LocaleProvider'
 import { revealFontStack, loadRevealFont } from '../lib/revealFonts'
 import { isLightColor, poweredByColors, boxTheme } from '../lib/colorContrast'
 import LocationMapPicker from './LocationMapPicker'
-import { isVideoUrl, resizedImg, imgSrcSet } from '../lib/storeImages'
+import { isVideoUrl, resizedImg, imgSrcSet, installImageFallback } from '../lib/storeImages'
 import BannerCarousel from './BannerCarousel'
 import { CachedVideo } from './videoCache'
 import { resyncVideos } from './videoSync'
@@ -928,6 +928,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
   // lyte-app.com's landing page shows a real store as an example with
   // ?demo=1 — everything can be browsed, but no order is ever placed
   const isDemo = searchParams.get('demo') === '1'
+  useEffect(() => installImageFallback(), [])
   // Inside a dashboard preview (an iframe) the device's notch inset means
   // nothing — zero it (see --sf-safe-top in store.css)
   useEffect(() => {

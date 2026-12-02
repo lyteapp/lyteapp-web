@@ -9,6 +9,7 @@ import { useT } from '../../lib/LocaleProvider'
 import { isLightColor as isLightHex } from '../../lib/colorContrast'
 import './productos.css'
 import LyteLeafLoader from '../../components/LyteLeafLoader'
+import { shrinkImage } from '../../lib/shrinkImage'
 
 type VariableChoice = { value: string; price: number; calories?: number; fat?: number; protein?: number; carbs?: number; diets?: string[]; imageUrl?: string }
 // presetId links a group to the saved variable (preset) it came from
@@ -407,17 +408,27 @@ export default function ProductosPage() {
     persistOptionPresets({ variableGroups: variableGroupPresets, additionalGroups: next })
   }
 
+  // Shrinks the phone photo, uploads it and returns its public URL. Failures
+  // are reported instead of silently leaving the product without a photo.
+  async function uploadProductImage(pathPrefix: string, original: File): Promise<string | null> {
+    const file = await shrinkImage(original, 2000)
+    const ext = file.name.split('.').pop()
+    const path = `${pathPrefix}.${ext}`
+    const { error } = await supabase.storage.from('product-images').upload(path, file, { upsert: true, contentType: file.type, cacheControl: '31536000' })
+    if (error) {
+      alert(`No se pudo subir la foto: ${error.message}`)
+      return null
+    }
+    return supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
+  }
+
   async function handleImgUpload(e: { target: { files: FileList | null } }) {
     const file = e.target.files?.[0]
     if (!file || !storeId) return
     setImgUploading(true)
     setIsDirty(true)
-    const ext  = file.name.split('.').pop()
-    const path = `${storeId}-${Date.now()}.${ext}`
-    const { error: uploadError } = await supabase.storage.from('product-images').upload(path, file, { upsert: true, contentType: file.type, cacheControl: '31536000' })
-    if (!uploadError) {
-      setImageUrl(supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl)
-    }
+    const url = await uploadProductImage(`${storeId}-${Date.now()}`, file)
+    if (url) setImageUrl(url)
     setImgUploading(false)
   }
 
@@ -435,10 +446,8 @@ export default function ProductosPage() {
     const target = choiceImgTarget
     if (!file || !storeId || !target) return
     setChoiceImgUploading(`${target.gi}-${target.ci}`)
-    const ext  = file.name.split('.').pop()
-    const path = `${storeId}-choice-${Date.now()}.${ext}`
-    const { error } = await supabase.storage.from('product-images').upload(path, file, { upsert: true, contentType: file.type, cacheControl: '31536000' })
-    if (!error) setChoiceImage(target.gi, target.ci, supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl)
+    const url = await uploadProductImage(`${storeId}-choice-${Date.now()}`, file)
+    if (url) setChoiceImage(target.gi, target.ci, url)
     setChoiceImgUploading(null)
     setChoiceImgTarget(null)
     if (choiceImgInput.current) choiceImgInput.current.value = ''
@@ -448,11 +457,8 @@ export default function ProductosPage() {
     const file = e.target.files?.[0]
     if (!file || !storeId || variantImgUploadIdx === null) return
     setVariantImgUploading(true)
-    const ext  = file.name.split('.').pop()
-    const path = `${storeId}-var-${Date.now()}.${ext}`
-    const { error } = await supabase.storage.from('product-images').upload(path, file, { upsert: true, contentType: file.type, cacheControl: '31536000' })
-    if (!error) {
-      const url = supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
+    const url = await uploadProductImage(`${storeId}-var-${Date.now()}`, file)
+    if (url) {
       setOptColorVariants(prev => prev.map((v, i) => i === variantImgUploadIdx ? { ...v, imageUrl: url } : v))
       setIsDirty(true)
     }
@@ -467,10 +473,8 @@ export default function ProductosPage() {
     setIsDirty(true)
     const uploaded: string[] = []
     for (const file of Array.from(files)) {
-      const ext  = file.name.split('.').pop()
-      const path = `${storeId}-gal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
-      const { error } = await supabase.storage.from('product-images').upload(path, file, { upsert: true, contentType: file.type, cacheControl: '31536000' })
-      if (!error) uploaded.push(supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl)
+      const url = await uploadProductImage(`${storeId}-gal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, file)
+      if (url) uploaded.push(url)
     }
     setOptImages(prev => [...prev, ...uploaded])
     setGalleryUploading(false)
@@ -488,10 +492,8 @@ export default function ProductosPage() {
     const idx = variantGalleryUploadIdx
     const uploaded: string[] = []
     for (const file of Array.from(files)) {
-      const ext  = file.name.split('.').pop()
-      const path = `${storeId}-vargal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`
-      const { error } = await supabase.storage.from('product-images').upload(path, file, { upsert: true, contentType: file.type, cacheControl: '31536000' })
-      if (!error) uploaded.push(supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl)
+      const url = await uploadProductImage(`${storeId}-vargal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, file)
+      if (url) uploaded.push(url)
     }
     setOptColorVariants(prev => prev.map((v, i) => i === idx ? { ...v, imageUrls: [...(v.imageUrls ?? []), ...uploaded] } : v))
     setIsDirty(true)

@@ -37,3 +37,33 @@ export function imgSrcSet(url: string | null | undefined, widths: number[]): str
   if (!url || resizedImg(url, widths[0]) === url) return undefined
   return widths.map(w => `${resizedImg(url, w)} ${w}w`).join(', ')
 }
+
+// Safety net for resizedImg(): if Supabase's transform endpoint fails (quota
+// or plan limit, unsupported format such as HEIC, outage), the <img> would stay
+// broken even though the original upload is perfectly fine. Image errors don't
+// bubble, so listen in the capture phase and retry once with the original URL.
+const RENDER_MARKER = '/storage/v1/render/image/public/'
+function originalFromRender(url: string): string {
+  const i = url.indexOf(RENDER_MARKER)
+  if (i === -1) return url
+  const base = `${url.slice(0, i)}${SUPABASE_PUBLIC_OBJECT_MARKER}${url.slice(i + RENDER_MARKER.length)}`
+  return base.split('?')[0]
+}
+function fallbackToOriginal(img: HTMLImageElement) {
+  const src = img.currentSrc || img.src
+  if (!src.includes(RENDER_MARKER) || img.dataset.lyteFallback) return
+  img.dataset.lyteFallback = '1'
+  img.removeAttribute('srcset')
+  img.src = originalFromRender(src)
+}
+export function installImageFallback(): () => void {
+  const onError = (e: Event) => {
+    if (e.target instanceof HTMLImageElement) fallbackToOriginal(e.target)
+  }
+  document.addEventListener('error', onError, true)
+  // Images that already failed before this listener was attached (SSR HTML).
+  document.querySelectorAll('img').forEach(img => {
+    if (img.complete && img.naturalWidth === 0) fallbackToOriginal(img)
+  })
+  return () => document.removeEventListener('error', onError, true)
+}

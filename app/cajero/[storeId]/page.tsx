@@ -158,6 +158,15 @@ export default function CajeroPage() {
   const [cxc, setCxc]               = useState<{ open: Order[]; collected: Order[] }>({ open: [], collected: [] })
   // whether what is owed counts in the sales total (a store setting)
   const [cxcInSales, setCxcInSales] = useState(true)
+  const [cxcHidden, setCxcHidden]   = useState(() => {
+    try { return localStorage.getItem(`lyte-cj-cxc-hidden-${storeId}`) === '1' } catch { return false }
+  })
+  function toggleCxcHidden() {
+    setCxcHidden(h => {
+      try { localStorage.setItem(`lyte-cj-cxc-hidden-${storeId}`, h ? '0' : '1') } catch { /* private mode */ }
+      return !h
+    })
+  }
   // whether the store takes orders (closed by hand or by its hours), and who closed it
   const [storeState, setStoreState] = useState<{ open: boolean; reason: 'manual' | 'schedule' | null; by: string | null; at: string | null }>({ open: true, reason: null, by: null, at: null })
   const [storeCode, setStoreCode] = useState<{ closing: boolean; value: string } | null>(null)
@@ -795,11 +804,11 @@ export default function CajeroPage() {
       {/* ACCOUNTS RECEIVABLE (CXC): what customers still owe, kept until collected */}
       {(cxc.open.length > 0 || cxc.collected.length > 0) && (
         <div className="cj-cxc">
-          <div className="cj-cxc-head">
+          <button type="button" className="cj-cxc-head cj-cxc-head--btn" onClick={toggleCxcHidden} aria-expanded={!cxcHidden}>
             <div className="cj-cxc-title">Cuentas por cobrar</div>
-            <div className="cj-cxc-total">${openOwed.toFixed(2)} · {cxc.open.length}</div>
-          </div>
-          {cxc.open.length === 0 ? (
+            <div className="cj-cxc-total">${openOwed.toFixed(2)} · {cxc.open.length}<span className={`cj-cxc-chev${cxcHidden ? '' : ' open'}`} aria-hidden="true">▾</span></div>
+          </button>
+          {!cxcHidden && (cxc.open.length === 0 ? (
             <div className="cj-cxc-empty">No hay cuentas pendientes.</div>
           ) : cxc.open.map(o => (
             <div key={o.id} className="cj-cxc-row">
@@ -824,8 +833,8 @@ export default function CajeroPage() {
                 </div>
               </div>
             </div>
-          ))}
-          {cxc.collected.length > 0 && (
+          )))}
+          {!cxcHidden && cxc.collected.length > 0 && (
             <details className="cj-cxc-done">
               <summary>Cobradas en los últimos 30 días · {cxc.collected.length}{collectedToday > 0 ? ` · hoy $${collectedToday.toFixed(2)}` : ''}</summary>
               {cxc.collected.map(o => (

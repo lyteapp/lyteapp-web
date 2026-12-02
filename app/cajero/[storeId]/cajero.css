@@ -597,3 +597,9 @@
 .cj-store-btn--ghost { background: transparent; color: inherit; border: 1.5px solid currentColor; }
 .cj-store-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cj-store-error { width: 100%; font-size: 12px; font-weight: 700; color: #B91C1C; }
+
+/* CXC list: the header is a button that hides the rows */
+.cj-cxc-head--btn { width: 100%; border: none; font-family: inherit; text-align: left; cursor: pointer; }
+.cj-cxc-head--btn:active { background: #FEF3C7; }
+.cj-cxc-chev { display: inline-block; margin-left: 8px; font-size: 13px; transform: rotate(-90deg); transition: transform 0.15s; }
+.cj-cxc-chev.open { transform: none; }

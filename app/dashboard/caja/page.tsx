@@ -165,6 +165,15 @@ export default function CajaPage() {
   const [orders, setOrders]         = useState<Order[]>([])
   // accounts receivable still open, whatever their date
   const [cxcOpen, setCxcOpen]       = useState<Order[]>([])
+  const [cxcHidden, setCxcHidden]   = useState(() => {
+    try { return localStorage.getItem('lyte-db-cxc-hidden') === '1' } catch { return false }
+  })
+  function toggleCxcHidden() {
+    setCxcHidden(h => {
+      try { localStorage.setItem('lyte-db-cxc-hidden', h ? '0' : '1') } catch { /* private mode */ }
+      return !h
+    })
+  }
   const [bcvRate, setBcvRate]       = useState<number>(0)
   const [lightbox, setLightbox]     = useState<string | null>(null)
   const [dateFrom, setDateFrom]         = useState<Date>(() => startOfDay(new Date()))
@@ -398,8 +407,11 @@ export default function CajaPage() {
           {/* Cuentas por cobrar pendientes: quién las puso y desde cuándo */}
           {cxcOpen.length > 0 && (
             <div style={{ border: '1.5px solid #FDE68A', borderRadius: 12, overflow: 'hidden', marginBottom: 12 }}>
-              <div style={{ background: '#FFFBEB', padding: '9px 14px', fontSize: 11, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#92400E' }}>Cuentas por cobrar pendientes</div>
-              {cxcOpen.map(o => (
+              <button type="button" onClick={toggleCxcHidden} aria-expanded={!cxcHidden} style={{ width: '100%', border: 'none', background: '#FFFBEB', padding: '9px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, fontFamily: 'inherit', fontSize: 11, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#92400E', cursor: 'pointer', textAlign: 'left' }}>
+                <span>Cuentas por cobrar pendientes</span>
+                <span style={{ fontSize: 13, letterSpacing: 0 }}>${owedTotal.toFixed(2)} · {cxcOpen.length}<span aria-hidden="true" style={{ display: 'inline-block', marginLeft: 8, transform: cxcHidden ? 'rotate(-90deg)' : 'none', transition: 'transform 0.15s' }}>▾</span></span>
+              </button>
+              {!cxcHidden && cxcOpen.map(o => (
                 <div key={o.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '10px 14px', borderTop: '1px solid #FEF3C7' }}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 13, fontWeight: 700, color: '#0F172A' }}>{o.customer_name}{o.order_number != null ? ` \u00b7 #${o.order_number}` : ''}</div>

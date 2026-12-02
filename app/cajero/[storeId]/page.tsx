@@ -160,7 +160,7 @@ export default function CajeroPage() {
   const [cxcInSales, setCxcInSales] = useState(true)
   // whether the store takes orders (closed by hand or by its hours), and who closed it
   const [storeState, setStoreState] = useState<{ open: boolean; reason: 'manual' | 'schedule' | null; by: string | null; at: string | null }>({ open: true, reason: null, by: null, at: null })
-  const [storeAsk, setStoreAsk]     = useState(false)
+  const [storeCode, setStoreCode] = useState<{ closing: boolean; value: string } | null>(null)
   const [storeBusy, setStoreBusy]   = useState(false)
   const [storeError, setStoreError] = useState('')
   const [cxcCollect, setCxcCollect] = useState<{ order: Order; method: string } | null>(null)
@@ -394,19 +394,19 @@ export default function CajeroPage() {
     }
   }
 
-  // ── Close or open the store (no new orders while it is closed) ──
-  async function setStoreClosed(closed: boolean) {
+  // ── Close or open the store (no new orders while it is closed): asks for a cashier's code ──
+  async function setStoreClosed(closed: boolean, code: string) {
     const pin = sessionStorage.getItem(SESSION_KEY(storeId)) ?? ''
     setStoreBusy(true); setStoreError('')
     try {
       const res = await fetch('/api/caja', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-cajero-pin': pin },
-        body: JSON.stringify({ action: 'set_store_closed', storeId, closed, verifiedBy: cajeraName }),
+        body: JSON.stringify({ action: 'set_store_closed', storeId, closed, code, verifiedBy: cajeraName }),
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) { setStoreError(json.error ?? 'No se pudo guardar'); return }
-      setStoreAsk(false)
+      setStoreCode(null)
       doFetch(pin)
     } catch {
       setStoreError('Error de conexion. Intentalo de nuevo.')
@@ -716,19 +716,11 @@ export default function CajeroPage() {
               ? 'Tienda cerrada por horario · no recibe pedidos'
               : <>Tienda cerrada{storeState.by ? <> por <b>{storeState.by}</b></> : null}{storeState.at ? ` · ${when(storeState.at)}` : ''} · no recibe pedidos</>}
         </div>
-        {(storeState.open || storeState.reason === 'manual') && !storeAsk && (
-          <button className="cj-store-btn" onClick={() => { setStoreError(''); if (storeState.open) setStoreAsk(true); else setStoreClosed(false) }} disabled={storeBusy}>
+        {(storeState.open || storeState.reason === 'manual') && (
+          <button className="cj-store-btn" onClick={() => { setStoreError(''); setStoreCode({ closing: storeState.open, value: '' }) }} disabled={storeBusy}>
             {storeState.open ? 'Cerrar tienda' : 'Abrir tienda'}
           </button>
         )}
-        {storeAsk && (
-          <div className="cj-store-ask">
-            <span>¿Seguro? No entrarán más pedidos.</span>
-            <button className="cj-store-btn cj-store-btn--danger" onClick={() => setStoreClosed(true)} disabled={storeBusy}>{storeBusy ? 'Cerrando...' : 'Sí, cerrar'}</button>
-            <button className="cj-store-btn cj-store-btn--ghost" onClick={() => setStoreAsk(false)} disabled={storeBusy}>Cancelar</button>
-          </div>
-        )}
-        {storeError && <div className="cj-store-error">{storeError}</div>}
       </div>
 
       {!soundOn && (
@@ -1086,6 +1078,42 @@ export default function CajeroPage() {
               <button className="cj-modal-cancel" disabled={paySaving} onClick={() => setPayEdit(null)}>Cancelar</button>
               <button className="cj-modal-save" disabled={paySaving || Math.abs(payRemaining) >= 0.01} onClick={savePayment}>
                 {paySaving ? 'Guardando...' : 'Guardar pago'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CLOSE / OPEN THE STORE: needs the code of the cashier doing it */}
+      {storeCode && (
+        <div className="cj-modal" onClick={() => { if (!storeBusy) setStoreCode(null) }}>
+          <div className="cj-modal-card" onClick={e => e.stopPropagation()}>
+            <div className="cj-modal-title">{storeCode.closing ? 'Cerrar tienda' : 'Abrir tienda'}</div>
+            <div className="cj-modal-sub">{storeCode.closing ? 'No entrarán más pedidos hasta que se abra de nuevo.' : 'La tienda volverá a recibir pedidos.'}</div>
+            <div className="cj-pay-amount-wrap" style={{ marginBottom: 10 }}>
+              <input
+                className="cj-pay-input"
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                autoFocus
+                placeholder="Código del cajero"
+                value={storeCode.value}
+                onChange={e => setStoreCode(c => c && { ...c, value: e.target.value })}
+                onKeyDown={e => { if (e.key === 'Enter' && storeCode.value.trim() && !storeBusy) setStoreClosed(storeCode.closing, storeCode.value) }}
+              />
+            </div>
+            <div className="cj-modal-note">Queda registrado con el nombre de quien pone su código.</div>
+            {storeError && <div className="cj-pin-error">{storeError}</div>}
+            <div className="cj-modal-actions">
+              <button className="cj-modal-cancel" disabled={storeBusy} onClick={() => setStoreCode(null)}>Cancelar</button>
+              <button
+                className="cj-modal-save"
+                style={storeCode.closing ? { background: '#DC2626' } : { background: '#16A34A' }}
+                disabled={storeBusy || !storeCode.value.trim()}
+                onClick={() => setStoreClosed(storeCode.closing, storeCode.value)}
+              >
+                {storeBusy ? 'Guardando...' : storeCode.closing ? 'Cerrar tienda' : 'Abrir tienda'}
               </button>
             </div>
           </div>

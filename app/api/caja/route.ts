@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { after } from 'next/server'
 import { collectedLines } from '../../lib/cxc'
 import { storeOpenState, type CloseSettings, type OperatingHours } from '../../lib/storeHours'
 
@@ -235,9 +236,10 @@ async function collectCxc(req: Request, body: Record<string, unknown>) {
 }
 
 // Close or open the store by hand (e.g. when the register is closed for the day): while
-// closed, no new orders are taken. Who did it and when stay with the setting.
+// closed, no new orders are taken. It takes a cashier's code, and whoever's code it is
+// stays with the setting (name and time) and is told to the owner.
 async function setStoreClosed(req: Request, body: Record<string, unknown>) {
-  const { storeId, closed, verifiedBy } = body as { storeId?: string; closed?: unknown; verifiedBy?: string }
+  const { storeId, closed, code, verifiedBy } = body as { storeId?: string; closed?: unknown; code?: unknown; verifiedBy?: string }
   if (!storeId || typeof closed !== 'boolean') return Response.json({ error: 'Missing fields' }, { status: 400 })
 
   const pin = req.headers.get('x-cajero-pin') ?? ''
@@ -245,15 +247,41 @@ async function setStoreClosed(req: Request, body: Record<string, unknown>) {
   if (result.denied) return Response.json({ error: 'PIN incorrecto' }, { status: 401 })
   if (!result.store) return Response.json({ error: 'Tienda no encontrada' }, { status: 404 })
 
+  // the code typed to confirm decides who gets the name (a store with no cashier codes has none to ask)
+  let actor = result.cajera
+  if (await hasCajaPin(storeId)) {
+    const typed = typeof code === 'string' ? code.trim() : ''
+    const confirmed = typed ? await verifyPin(storeId, typed) : null
+    if (!confirmed || confirmed.denied || !confirmed.store) return Response.json({ error: 'Código incorrecto' }, { status: 403 })
+    actor = confirmed.cajera
+  }
+
   // read again right before writing so a setting changed meanwhile in the dashboard is kept
   const { data: row } = await supa.from('stores').select('checkout_settings').eq('id', storeId).maybeSingle()
   const cs = (row?.checkout_settings as Record<string, unknown> | null) ?? {}
-  const who = result.cajera?.name || verifiedBy || 'Caja'
+  const who = actor?.name || verifiedBy || 'Caja'
   const at = new Date().toISOString()
+  // already in that state: nothing changes, nobody is told again, the first name stays
+  if (!!cs.storeClosed === closed) return Response.json({ ok: true, closed, by: (cs.storeClosedBy as string | undefined) ?? who, at: (cs.storeClosedAt as string | undefined) ?? at })
   const { error } = await supa.from('stores')
     .update({ checkout_settings: { ...cs, storeClosed: closed, storeClosedBy: who, storeClosedAt: at } })
     .eq('id', storeId)
   if (error) return Response.json({ error: 'No se pudo guardar' }, { status: 500 })
+
+  // the owner's devices: "Tienda cerrada por María"
+  const origin = new URL(req.url).origin
+  const text = `${closed ? 'Tienda cerrada' : 'Tienda abierta'} por ${who}`
+  after(async () => {
+    try {
+      await fetch(new URL('/api/push-owner', origin), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storeId, title: closed ? 'Tienda cerrada' : 'Tienda abierta', body: text, url: '/dashboard/caja' }),
+      })
+    } catch (err) {
+      console.error('push-owner notify failed', err)
+    }
+  })
   return Response.json({ ok: true, closed, by: who, at })
 }
 

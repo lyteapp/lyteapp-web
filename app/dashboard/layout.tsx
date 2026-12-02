@@ -10,6 +10,7 @@ import { DashboardThemeProvider } from '../lib/dashboardTheme'
 import DashboardLoader from './DashboardLoader'
 import AssistantPanel from './AssistantPanel'
 import DashboardTour from './DashboardTour'
+import StoreClosedAlert from './StoreClosedAlert'
 import { TOURS, stepsFor } from './tours'
 import { useLyteSound } from '../lib/useLyteSound'
 import { DashboardStoreProvider, useDashboardStore } from '../lib/DashboardStoreProvider'
@@ -561,6 +562,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
+        {storeId && <StoreClosedAlert key={storeId} storeId={storeId} />}
         <div className="db-content db-fade-in">
           {children}
         </div>

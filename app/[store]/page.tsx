@@ -1,4 +1,5 @@
 import { cache } from 'react'
+import { preconnect } from 'react-dom'
 import { createClient } from '@supabase/supabase-js'
 import { notFound } from 'next/navigation'
 import StoreShell from './StoreShell'
@@ -52,6 +53,9 @@ export async function generateMetadata({ params }: { params: Promise<{ store: st
 }
 
 export default async function StorePage({ params, searchParams }: { params: Promise<{ store: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  // Opens the connection to Supabase Storage while the HTML is still parsing,
+  // so the first photos don't wait for DNS + TLS.
+  preconnect(process.env.NEXT_PUBLIC_SUPABASE_URL!)
   const { store: slug } = await params
   const query = await searchParams
 

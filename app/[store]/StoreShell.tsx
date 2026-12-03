@@ -750,6 +750,8 @@ type Store = {
     showBcvInSummary?: boolean
     rateMode?: 'bcv' | 'custom'
     showLocationLink?: boolean
+    // Whether the payment proof's link goes in the WhatsApp message (on unless false)
+    showProofLink?: boolean
     orderTitle?: string
     // Set from app/dashboard/configuracion, not this file's own settings page.
     showTrackBtn?: boolean
@@ -3656,10 +3658,10 @@ export default function StoreShell({ store, products, categories = [], initialBc
         ...(deliveryFeeAmt > 0 ? [`*Envio: ${currencySymbol}${deliveryFeeAmt.toFixed(2)}${matchedZone ? ` (${matchedZone.name})` : ''}*`] : []),
         `*Total: ${currencySymbol}${orderTotal.toFixed(2)}*`,
         ...(vesAmount ? [`*Total Bs: ${vesAmount.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${rateLabel} ${bcvRate!.toFixed(4)})*`] : []),
-        ...(proofUrl ? ['', `*Comprobante:* ${proofUrl}`] : []),
+        ...(proofUrl && cs.showProofLink !== false ? ['', `*Comprobante:* ${proofUrl}`] : []),
         ...(customerNotes ? ['', `*Notas:* ${customerNotes}`] : []),
-        ...(showTrackLinks && newDeliveryId ? ['', 'Rastrea tu pedido en tiempo real:', `https://lyte-app.com/delivery/${newDeliveryId}`] : []),
-        ...(showTrackLinks && isPickup ? ['', 'Sigue el estado de tu pedido:', `https://lyte-app.com/order/${newOrderId}`] : []),
+        ...(showTrackLinks && newDeliveryId ? ['', '━━━━━━━━━━━━', '📍 *RASTREA TU PEDIDO EN TIEMPO REAL* 📍', `👉 https://lyte-app.com/delivery/${newDeliveryId}`] : []),
+        ...(showTrackLinks && isPickup ? ['', '━━━━━━━━━━━━', '📍 *SIGUE EL ESTADO DE TU PEDIDO* 📍', `👉 https://lyte-app.com/order/${newOrderId}`] : []),
       ]
 
       // Create delivery record only for domicilio (local courier) — not

@@ -81,6 +81,8 @@ interface CheckoutSettings {
   whatsappFloating: boolean
   showBcvInSummary: boolean
   showLocationLink: boolean
+  // Link of the payment proof in the WhatsApp order message
+  showProofLink: boolean
   // Title line of the WhatsApp order message, e.g. "*Comanda #12*".
   orderTitle: string
   // Empty = matches the store's general accent color automatically.
@@ -101,6 +103,7 @@ const DEFAULTS: CheckoutSettings = {
   accentColor: '',
   showBcvInSummary: true,
   showLocationLink: false,
+  showProofLink: true,
   orderTitle: 'Comanda',
   suggestions: { enabled: false, title: '', categoryIds: [] },
 }
@@ -526,6 +529,13 @@ export default function CheckoutPage() {
                     <div className="cn-toggle-hint">El cliente debe subir una foto del comprobante antes de confirmar</div>
                   </div>
                   <Toggle checked={settings.requirePaymentProof} onChange={v => setSetting('requirePaymentProof', v)} />
+                </div>
+                <div className="cn-toggle-row">
+                  <div className="cn-toggle-info">
+                    <div className="cn-toggle-label">Link del comprobante en WhatsApp</div>
+                    <div className="cn-toggle-hint">Incluye el link de la foto del comprobante en el mensaje del pedido. Si lo apagas, el comprobante igual se guarda y lo ves en Caja y Pedidos</div>
+                  </div>
+                  <Toggle checked={settings.showProofLink} onChange={v => setSetting('showProofLink', v)} />
                 </div>
               </div>
             </div>

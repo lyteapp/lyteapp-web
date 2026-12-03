@@ -146,15 +146,17 @@ export default function TrackingMap({
               display: 'flex', flexDirection: 'column', alignItems: 'center',
               filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.24))',
             }}>
-              {/* Logo circle */}
+              {/* Logo badge: the whole logo, whatever its shape */}
               <div style={{
-                width: 40, height: 40, borderRadius: '50%',
+                minWidth: 40, height: storeLogo ? 48 : 40, borderRadius: storeLogo ? 14 : '50%',
+                padding: storeLogo ? 4 : 0, boxSizing: 'border-box',
                 border: '3px solid white', overflow: 'hidden',
-                background: '#F1F5F9', flexShrink: 0,
+                background: storeLogo ? 'white' : '#F1F5F9', flexShrink: 0,
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
               }}>
                 {storeLogo
-                  ? <img src={storeLogo} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  // eslint-disable-next-line @next/next/no-img-element
+                  ? <img src={storeLogo} alt="" style={{ height: '100%', width: 'auto', maxWidth: 96, objectFit: 'contain', display: 'block' }} />
                   : (
                     <svg viewBox="0 0 20 20" fill={accent} width="22" height="22">
                       <path fillRule="evenodd" d="M4 4a2 2 0 00-2 2v1h16V6a2 2 0 00-2-2H4zm14 4H2v7a2 2 0 002 2h12a2 2 0 002-2V8zm-8 3a1 1 0 011 1v2a1 1 0 01-2 0v-2a1 1 0 011-1z" clipRule="evenodd"/>

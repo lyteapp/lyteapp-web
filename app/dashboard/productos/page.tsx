@@ -48,6 +48,8 @@ type ProductOptions = {
   // On sale: price is what's charged, compareAtPrice the original shown
   // struck through on the store; badge replaces the default "-XX%" label.
   sale?:          { compareAtPrice: number; badge?: string; badgeColor?: string }
+  // How this product opens in the store; unset follows the store's own setting
+  modalSize?:     'full' | 'half'
 }
 
 // First one is the store's default sale badge color (stored as unset).
@@ -104,6 +106,7 @@ export default function ProductosPage() {
   const [colorInput, setColorInput]         = useState('')
   const [optAdditionals, setOptAdditionals] = useState<Additional[]>([])
   const [optAllowNotes, setOptAllowNotes]   = useState(false)
+  const [optModalSize, setOptModalSize]     = useState<'' | 'full' | 'half'>('')
 
   const [optNutritionEnabled, setOptNutritionEnabled] = useState(false)
   const [optDiets, setOptDiets] = useState<string[]>([])
@@ -189,7 +192,7 @@ export default function ProductosPage() {
     setOptVariables([]); setChoiceInputs({})
     setOptColors([]); setColorInput('')
     setOptColorVariants([])
-    setOptAdditionals([]); setOptAllowNotes(false)
+    setOptAdditionals([]); setOptAllowNotes(false); setOptModalSize('')
     setOptNutritionEnabled(false)
     setOptDiets([])
     setOptCalories(''); setOptFat(''); setOptProtein(''); setOptCarbs('')
@@ -222,6 +225,7 @@ export default function ProductosPage() {
     setOptSaleColor(opts.sale?.badgeColor ?? '')
     setOptAdditionals(opts.additionals ?? [])
     setOptAllowNotes(opts.allowNotes ?? false)
+    setOptModalSize(opts.modalSize ?? '')
     setOptNutritionEnabled(opts.nutrition?.enabled ?? false)
     setOptDiets(opts.nutrition?.diets ?? [])
     setOptCalories(opts.nutrition?.calories !== undefined ? String(opts.nutrition.calories) : '')
@@ -534,6 +538,7 @@ export default function ProductosPage() {
       colorVariants: optColorVariants.filter(v => v.label.trim() || v.imageUrl),
       additionals:   optAdditionals.filter(a => a.name.trim()),
       allowNotes:    optAllowNotes,
+      modalSize:     optModalSize || undefined,
       nutrition: optNutritionEnabled ? {
         enabled:  true,
         calories: parseFloat(optCalories) || 0,
@@ -548,7 +553,7 @@ export default function ProductosPage() {
     const hasOpts = opts.variables!.length > 0 || opts.colors!.length > 0 ||
       (opts.colorVariants?.length ?? 0) > 0 ||
       opts.additionals!.length > 0 || opts.allowNotes || !!opts.nutrition ||
-      opts.images!.length > 0 || !!opts.sale
+      opts.images!.length > 0 || !!opts.sale || !!opts.modalSize
 
     const payload = {
       store_id: storeId, name: name.trim(),
@@ -1229,6 +1234,29 @@ export default function ProductosPage() {
             <div className="pr-toggle-row" style={{ padding: 0 }} onClick={() => setOptAllowNotes(n => !n)}>
               <div className={`pr-toggle ${optAllowNotes ? 'on' : ''}`}><div className="pr-toggle-knob" /></div>
             </div>
+          </div>
+        </div>
+
+        {/* Cómo se abre en la tienda */}
+        <div className="pr-opts-box">
+          <div className="pr-opts-box-head">
+            <div>
+              <div className="pr-opts-box-label">Cómo se abre en la tienda</div>
+              <div className="pr-opts-box-hint">Al tocar el producto en el teléfono: en pantalla completa o en una ventana. Por defecto sigue lo que elegiste para toda la tienda.</div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+            {([['', 'Como la tienda'], ['full', 'Pantalla completa'], ['half', 'Ventana']] as const).map(([v, label]) => (
+              <button
+                key={v || 'default'}
+                type="button"
+                className={`pr-diet${optModalSize === v ? ' on' : ''}`}
+                onClick={() => { setOptModalSize(v); setIsDirty(true) }}
+                aria-pressed={optModalSize === v}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
       </div>

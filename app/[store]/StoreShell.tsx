@@ -414,6 +414,8 @@ type ProductOptions = {
   // On sale: `price` is what's charged; compareAtPrice is the original
   // shown struck through. badge overrides the default "-XX%" label.
   sale?:          { compareAtPrice: number; badge?: string; badgeColor?: string }
+  // How this product opens (full screen or a window); unset follows the store's setting
+  modalSize?:     'full' | 'half'
 }
 type SelectedOptions = {
   variables?:   Record<string, string[] | string>
@@ -2193,10 +2195,12 @@ export default function StoreShell({ store, products, categories = [], initialBc
   const cfgModalWizard = !!cfg.modalWizard
   const cfgHideVariableCount = !!cfg.hideVariableCount
   const cfgShowMinHint = !!cfg.showMinHint
-  const cfgModalHalf = cfg.modalSize === 'half'
+  // A product can set its own (Productos → Cómo se abre en la tienda)
+  const modalSizeNow = modalProduct?.options?.modalSize ?? cfg.modalSize
+  const cfgModalHalf = modalSizeNow === 'half'
   // Explicit "full" is a real full-screen takeover — distinct from the
   // unset/legacy default, which keeps today's ~90vh sheet look unchanged.
-  const cfgModalFull = cfg.modalSize === 'full'
+  const cfgModalFull = modalSizeNow === 'full'
   // Product modal background (Vitrina → Modal del producto); a dark one
   // switches the modal's own text to light
   const cfgModalBg = typeof (cfg as { modalBg?: unknown }).modalBg === 'string' ? (cfg as { modalBg?: string }).modalBg! : ''

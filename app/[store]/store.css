@@ -3583,3 +3583,31 @@ html.sf-kiosk-lock, html.sf-kiosk-lock body { overflow: hidden; height: 100%; }
 .sf-closed-title { font-size: 18px; font-weight: 800; margin-bottom: 6px; }
 .sf-closed-card p { margin: 0 0 16px; font-size: 14px; color: #475569; line-height: 1.45; }
 .sf-closed-card button { width: 100%; border: none; border-radius: 12px; padding: 13px; background: #0F172A; color: #fff; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+
+/* "Confirma tu ubicación": before a delivery order goes out, the point is checked on a map */
+.sf-locconf-overlay {
+  position: fixed; inset: 0; z-index: 400; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(15,23,42,0.6); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+  animation: sfOverlayIn 0.2s ease;
+}
+.sf-locconf-card {
+  width: min(460px, 100%); max-height: 100%; overflow-y: auto; padding: 22px 20px 18px; border-radius: 22px;
+  background: #FFFFFF; color: #0F172A; box-shadow: 0 24px 60px rgba(15,23,42,0.35);
+}
+.sf-locconf-title { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 12px; }
+.sf-locconf-warn {
+  font-size: 14px; line-height: 1.45; color: #92400E; background: #FEF3C7; border-radius: 12px; padding: 11px 14px; margin-bottom: 12px;
+}
+.sf-locconf-map { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 14px; background: #E2E8F0; margin-bottom: 10px; }
+.sf-locconf-addr { font-size: 14px; color: #475569; margin-bottom: 10px; overflow-wrap: anywhere; }
+.sf-locconf-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.sf-locconf-actions button { width: 100%; padding: 15px 12px; border-radius: 14px; font: inherit; font-size: 16px; font-weight: 800; cursor: pointer; }
+.sf-locconf-yes { border: none; color: #fff; background: var(--sf-checkout-accent-color, var(--sf-accent-color, #7C3AED)); }
+.sf-locconf-change { background: #F1F5F9; color: #0F172A; border: none; }
+.sf-locconf-note { margin-top: -2px; font-size: 12.5px; line-height: 1.4; color: #92400E; }
+@media (min-width: 700px) and (pointer: coarse) {
+  .sf-locconf-card { width: min(620px, 100%); padding: 30px 28px 24px; }
+  .sf-locconf-title { font-size: 28px; }
+  .sf-locconf-warn { font-size: 17px; }
+  .sf-locconf-actions button { padding: 20px 12px; font-size: 19px; }
+}

@@ -1369,6 +1369,10 @@ export default function StoreShell({ store, products, categories = [], initialBc
   const [showMapPicker, setShowMapPicker] = useState(false)
   const [customerLat, setCustomerLat] = useState<number | null>(null)
   const [customerLng, setCustomerLng] = useState<number | null>(null)
+  // "Confirma tu ubicación" before sending: the point the customer checked (another point asks again)
+  const [locConfirm, setLocConfirm] = useState(false)
+  const locConfirmedKey = useRef('')
+  const [locMapFailed, setLocMapFailed] = useState(false)
   const [deliveryZones] = useState<DeliveryZone[]>(initialDeliveryZones)
   // Worked out on every render rather than set from an effect, so it can never lag behind the location
   const matchedZone: DeliveryZone | null = customerLat !== null && customerLng !== null
@@ -1376,6 +1380,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
         .filter(z => haversineMeters(customerLat, customerLng, z.center_lat, z.center_lng) <= z.radius_m)
         .sort((a, b) => a.radius_m - b.radius_m)[0] ?? null)
     : null
+  const locKey = customerLat !== null && customerLng !== null ? `${customerLat.toFixed(5)},${customerLng.toFixed(5)}` : ''
   const [customerAddress, setCustomerAddress] = useState('')
   const [customerCity, setCustomerCity] = useState('')
   const [customerState, setCustomerState] = useState('')
@@ -3531,6 +3536,11 @@ export default function StoreShell({ store, products, categories = [], initialBc
     if (isDemo) { setError('Esta es una tienda de ejemplo, el pedido no se envía. Crea la tuya gratis en lyte-app.com'); return }
     const problem = checkoutProblem()
     if (problem) { setError(problem); return }
+    // a delivery goes exactly to the point marked: it is checked on a map before the order goes out
+    if (deliveryType === 'delivery' && cs.showLocationBox !== false && locKey && locConfirmedKey.current !== locKey) {
+      setLocMapFailed(false); setLocConfirm(true)
+      return
+    }
     setSubmitting(true); setError('')
     const paymentLabel = selectedPayment
       ? (enabledMethods.find(m => m.type === selectedPayment)?.label ?? selectedPayment)
@@ -4888,6 +4898,38 @@ export default function StoreShell({ store, products, categories = [], initialBc
           onClose={() => setShowMapPicker(false)}
         />
       )}
+      {locConfirm && customerLat !== null && customerLng !== null && (
+        <div className="sf-locconf-overlay" role="alertdialog" aria-modal="true" aria-label="Confirma tu ubicación">
+          <div className="sf-locconf-card">
+            <div className="sf-locconf-title">Confirma tu ubicación</div>
+            <div className="sf-locconf-warn">
+              <strong>Repartiremos exactamente en el punto que marcaste.</strong> Si no es el correcto, tu pedido puede llegar a otro lugar o demorarse.
+            </div>
+            {mapboxToken && !locMapFailed && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                className="sf-locconf-map"
+                alt="Mapa con el punto de entrega"
+                src={`https://api.mapbox.com/styles/v1/mapbox/streets-v12/static/pin-l+ef4444(${customerLng},${customerLat})/${customerLng},${customerLat},16,0/640x360@2x?access_token=${mapboxToken}`}
+                onError={() => setLocMapFailed(true)}
+              />
+            )}
+            {customerAddress.trim() && <div className="sf-locconf-addr">{customerAddress.trim()}</div>}
+            <div className="sf-locconf-actions">
+              <button type="button" className="sf-locconf-yes" onClick={() => { locConfirmedKey.current = locKey; setLocConfirm(false); handleSubmit() }}>
+                Sí, es aquí. Enviar pedido
+              </button>
+              <button type="button" className="sf-locconf-change" onClick={() => {
+                setLocConfirm(false)
+                if (coSteps) coGo('delivery')
+                if (mapboxToken) setShowMapPicker(true); else requestLocation()
+              }}>
+                No, cambiar ubicación
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <nav className={`sf-nav${headerBgDark ? ' sf-topbar-dark' : ''}`} style={cfgHeaderBg ? { background: cfgHeaderBg } : undefined}>
         <div className="sf-nav-inner">
           <button className="sf-nav-back" onClick={() => setView('catalog')}>
@@ -5236,6 +5278,9 @@ export default function StoreShell({ store, products, categories = [], initialBc
                       {mapboxToken ? 'Cambiar' : 'Actualizar'}
                     </button>
                   </div>
+                )}
+                {locationState === 'granted' && (
+                  <div className="sf-locconf-note">Repartiremos exactamente en el punto que marcaste: revísalo bien.</div>
                 )}
                 {locationState === 'denied' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8, background: '#FFF7ED', borderRadius: 10, padding: '10px 14px', fontSize: 13, color: '#92400E' }}>

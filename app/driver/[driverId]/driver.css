@@ -1663,7 +1663,6 @@
 }
 .dsp-release-chip.on { border-color: #DC2626; background: #FEE2E2; color: #991B1B; }
 .dsp-release-error { font-size: 13px; color: #B91C1C; background: #FEE2E2; border-radius: 10px; padding: 9px 12px; margin-bottom: 10px; }
-.dsp-confirm-yes.dsp-release-yes { background: #DC2626; }
 .dsp-confirm-yes:disabled, .dsp-confirm-no:disabled { opacity: 0.6; cursor: default; }
 @media (prefers-color-scheme: dark) {
   .dsp-release-chip { background: #1E293B; border-color: #334155; color: #F1F5F9; }
@@ -1671,3 +1670,4 @@
   .dsp-release-lbl { color: #94A3B8; }
   .dsp-release-link { color: #F87171; }
 }
+.dsp-release-slide { --dsp-accent: #DC2626; --dsp-on-accent: #fff; margin-bottom: 8px; }

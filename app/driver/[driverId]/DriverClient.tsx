@@ -712,7 +712,7 @@ export default function DriverClient({
 
   // ── Let go of the order: it goes back to the list for another driver ──
   async function releaseDelivery() {
-    if (!delivery) return
+    if (!delivery || !releaseReason) return
     setReleasing(true); setReleaseError('')
     try {
       const res = await fetch('/api/driver-release', {
@@ -924,17 +924,22 @@ export default function DriverClient({
             </div>
             <div className="dsp-day-body">
               <div className="dsp-confirm-warn">Volverá a la lista para que otro motorizado lo tome, y la tienda será avisada. Ya no verás los datos del cliente.</div>
-              <div className="dsp-release-lbl">Motivo (opcional)</div>
+              <div className="dsp-release-lbl">¿Por qué lo sueltas?</div>
               <div className="dsp-release-reasons">
-                {['Problema con mi vehículo', 'Tuve una emergencia', 'Ya no alcanzo a llevarlo'].map(r => (
+                {['Problema con mi vehículo', 'Tuve una emergencia', 'Ya no alcanzo a llevarlo', 'Otro motivo'].map(r => (
                   <button key={r} type="button" className={`dsp-release-chip${releaseReason === r ? ' on' : ''}`} aria-pressed={releaseReason === r}
                     onClick={() => setReleaseReason(cur => (cur === r ? '' : r))}>{r}</button>
                 ))}
               </div>
               {releaseError && <div className="dsp-release-error" role="alert">{releaseError}</div>}
-              <button className="dsp-confirm-yes dsp-release-yes" disabled={releasing} onClick={releaseDelivery}>
-                {releasing ? 'Soltando...' : 'Sí, soltar pedido'}
-              </button>
+              {/* a slide, not a tap, and only once a reason is chosen: it can't happen by accident */}
+              <div className="dsp-release-slide">
+                <SlideToConfirm
+                  label={releasing ? 'Soltando...' : releaseReason ? 'Desliza para soltar el pedido' : 'Elige un motivo primero'}
+                  disabled={releasing || !releaseReason}
+                  onConfirm={() => { if (releaseReason && !releasing) releaseDelivery() }}
+                />
+              </div>
               <button className="dsp-confirm-no" disabled={releasing} onClick={() => setReleaseFor(null)}>No, seguir con el pedido</button>
             </div>
           </div>

@@ -13,6 +13,7 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => null)
   const { deliveryId, driverId, reason } = (body ?? {}) as { deliveryId?: string; driverId?: string; reason?: unknown }
   if (!deliveryId || !driverId) return Response.json({ error: 'Missing fields' }, { status: 400 })
+  if (typeof reason !== 'string' || !reason.trim()) return Response.json({ error: 'Elige un motivo' }, { status: 400 })
 
   const { data: delivery } = await supa
     .from('deliveries')
@@ -36,7 +37,7 @@ export async function POST(req: Request) {
 
   const { data: driver } = await supa.from('delivery_drivers').select('name').eq('id', driverId).maybeSingle()
   const who = driver?.name || 'El motorizado'
-  const why = typeof reason === 'string' && reason.trim() ? ` Motivo: ${reason.trim().slice(0, 120)}.` : ''
+  const why = ` Motivo: ${(reason as string).trim().slice(0, 120)}.`
   const origin = new URL(req.url).origin
   const post = (path: string, payload: Record<string, unknown>) =>
     fetch(new URL(path, origin), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })

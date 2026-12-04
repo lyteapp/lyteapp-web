@@ -2875,6 +2875,26 @@ video.sf-banner-img { object-fit: cover; }
   .sf-kiosk-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 
+/* A category set to slide (Modo kiosko): one row that moves sideways, each
+   photo whole in its own proportions, tiles a bit bigger than the grid's;
+   the next one peeks in at the edge so it reads as a slider */
+.sf-kiosk-grid.slide {
+  display: flex; gap: 18px; align-items: flex-start; overflow-x: auto; overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  margin: 0 -28px; padding: 2px 28px 14px; scroll-padding-inline: 28px;
+}
+.sf-kiosk-grid.slide::-webkit-scrollbar { display: none; }
+.sf-kiosk-grid.slide .sf-kiosk-card { flex: 0 0 auto; width: 44vw; max-width: 460px; scroll-snap-align: start; }
+.sf-kiosk-grid.slide .sf-kiosk-card-img { aspect-ratio: auto; }
+.sf-kiosk-grid.slide .sf-kiosk-card-img:has(.sf-kiosk-ph) { aspect-ratio: 1; }
+.sf-kiosk-grid.slide .sf-kiosk-card-img img,
+.sf-kiosk-grid.slide .sf-kiosk-card-img video { height: auto; max-height: 55vh; max-height: 55dvh; object-fit: contain; }
+@media (orientation: landscape) {
+  .sf-kiosk-grid.slide .sf-kiosk-card { width: 30vw; }
+  .sf-kiosk-grid.slide .sf-kiosk-card-img img,
+  .sf-kiosk-grid.slide .sf-kiosk-card-img video { max-height: 50vh; max-height: 50dvh; }
+}
+
 /* ── Kiosk checkout, one step at a time ──────────────────────────────── */
 .sf-co-steps[data-cur="cart"] [data-co-step]:not([data-co-step="cart"]),
 .sf-co-steps[data-cur="service"] [data-co-step]:not([data-co-step="service"]),

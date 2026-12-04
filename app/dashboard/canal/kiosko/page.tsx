@@ -15,11 +15,12 @@ import '../canal.css'
 // floatingImages: category ids whose own picture has a see-through background
 // (a PNG cut-out) — shown floating, with no box behind it
 // catSize: size of the category buttons' pictures, in % of the normal size
-type KioskConfig = { enabled: boolean; categoryImages: Record<string, string>; floatingImages: Record<string, boolean>; catSize: number }
+// slideCategories: category ids whose products slide sideways, photos whole
+type KioskConfig = { enabled: boolean; categoryImages: Record<string, string>; floatingImages: Record<string, boolean>; catSize: number; slideCategories: Record<string, boolean> }
 const CAT_SIZE: [number, number] = [60, 170]
 type Category = { id: string; name: string }
 
-const DEFAULTS: KioskConfig = { enabled: false, categoryImages: {}, floatingImages: {}, catSize: 100 }
+const DEFAULTS: KioskConfig = { enabled: false, categoryImages: {}, floatingImages: {}, catSize: 100, slideCategories: {} }
 
 // iPad Air, the most common kiosk tablet
 const DEVICES = {
@@ -86,6 +87,7 @@ export default function KioskPage() {
         const k = (cfg.kiosk ?? {}) as Partial<KioskConfig>
         const loaded = {
           enabled: !!k.enabled, categoryImages: { ...(k.categoryImages ?? {}) }, floatingImages: { ...(k.floatingImages ?? {}) },
+          slideCategories: { ...(k.slideCategories ?? {}) },
           catSize: typeof k.catSize === 'number' ? Math.min(CAT_SIZE[1], Math.max(CAT_SIZE[0], k.catSize)) : 100,
         }
         setConfig(loaded)
@@ -288,6 +290,35 @@ export default function KioskPage() {
               <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} />
             </div>
           </div>
+
+          {categories.length > 0 && (
+            <div className="cn-section" data-tour="kiosk-slide">
+              <div className="cn-section-head">
+                <div>
+                  <div className="cn-section-title">Productos que se deslizan</div>
+                  <div className="cn-section-sub">Actívalo en las categorías donde quieras ver las fotos completas, sin recortar. Los productos salen un poco más grandes y se deslizan de lado.</div>
+                </div>
+              </div>
+              <div className="cn-section-body">
+                {categories.map(cat => (
+                  <div key={cat.id} className="cn-toggle-row">
+                    <div className="cn-toggle-info">
+                      <div className="cn-toggle-label">{cat.name}</div>
+                    </div>
+                    <Toggle
+                      checked={!!config.slideCategories[cat.id]}
+                      onChange={v => setConfig(c => {
+                        const next = { ...c.slideCategories }
+                        if (v) next[cat.id] = true
+                        else delete next[cat.id]
+                        return { ...c, slideCategories: next }
+                      })}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {error && <div className="cn-kiosk-error">{error}</div>}
           <button type="button" className="cn-save-btn" disabled={saving || !hasUnsaved} style={{ width: '100%' }} onClick={save}>

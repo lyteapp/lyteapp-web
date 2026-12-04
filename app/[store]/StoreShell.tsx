@@ -606,6 +606,9 @@ type KioskConfig = {
   floatingImages?: Record<string, boolean>
   /** Size of the category buttons' pictures, in % of the normal size */
   catSize?: number
+  /** Category ids whose products slide sideways in one row, each photo whole
+   *  (its own proportions) and a bit bigger, instead of the square-tile grid */
+  slideCategories?: Record<string, boolean>
 }
 
 type TemplateConfig = {
@@ -6431,6 +6434,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
     const dietNames = dietFilter.map(d => DIET_LABELS[d]).join(' · ')
     const kCur = kGroups.find(g => g.key === kioskCatId) ?? kGroups[0]
     const kImages = kioskCfg?.categoryImages ?? {}
+    const kSlide = !!kCur && !!kioskCfg?.slideCategories?.[kCur.key]
     // Prices in the store's own price color, or else its main color (not
     // the app's default purple, which rarely matches a store's look)
     const kioskStyle = { ...pageStyle, '--sf-kiosk-price': cfg.priceColor || 'var(--sf-accent-color, #7C3AED)' } as React.CSSProperties
@@ -6556,7 +6560,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
                   <button type="button" onClick={() => setDietFilter([])}>Quitar filtro</button>
                 </div>
               )}
-              <div className="sf-kiosk-grid">
+              <div key={kCur.key} className={`sf-kiosk-grid${kSlide ? ' slide' : ''}`}>
                 {kCur.items.map(p => {
                   const qty = getProdQty(p.id)
                   const sale = productSale(p)
@@ -6566,7 +6570,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
                         {p.image_url
                           ? isVideoUrl(p.image_url)
                             ? <video src={p.image_url} muted autoPlay loop playsInline />
-                            : <img src={resizedImg(p.image_url, 600)} srcSet={imgSrcSet(p.image_url, [400, 600, 900])} sizes="(orientation: landscape) 25vw, 33vw" alt="" />
+                            : <img src={resizedImg(p.image_url, kSlide ? 900 : 600)} srcSet={imgSrcSet(p.image_url, [400, 600, 900])} sizes={kSlide ? '(orientation: landscape) 30vw, 44vw' : '(orientation: landscape) 25vw, 33vw'} alt="" />
                           : <span className="sf-kiosk-ph">{p.name.trim().charAt(0).toUpperCase()}</span>}
                         {qty > 0 && <span className="sf-kiosk-qty">{qty}</span>}
                       </span>

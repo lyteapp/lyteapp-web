@@ -2875,24 +2875,25 @@ video.sf-banner-img { object-fit: cover; }
   .sf-kiosk-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 
-/* A category set to slide (Modo kiosko): one row that moves sideways, each
-   photo whole in its own proportions, tiles a bit bigger than the grid's;
-   the next one peeks in at the edge so it reads as a slider */
+/* A category set to slide (Modo kiosko): one row that moves sideways. Every
+   photo has the same height and keeps its own proportions, and the tile is
+   as wide as its photo (no bands around it); the text under it never makes
+   it wider. The next one peeks in at the edge so it reads as a slider */
 .sf-kiosk-grid.slide {
+  --sf-slide-h: 40vh; --sf-slide-h: 40dvh; --sf-slide-min: 30vw;
   display: flex; gap: 18px; align-items: flex-start; overflow-x: auto; overscroll-behavior-x: contain;
   scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch;
   margin: 0 -28px; padding: 2px 28px 14px; scroll-padding-inline: 28px;
 }
 .sf-kiosk-grid.slide::-webkit-scrollbar { display: none; }
-.sf-kiosk-grid.slide .sf-kiosk-card { flex: 0 0 auto; width: 44vw; max-width: 460px; scroll-snap-align: start; }
-.sf-kiosk-grid.slide .sf-kiosk-card-img { aspect-ratio: auto; }
-.sf-kiosk-grid.slide .sf-kiosk-card-img:has(.sf-kiosk-ph) { aspect-ratio: 1; }
+.sf-kiosk-grid.slide .sf-kiosk-card { flex: 0 0 auto; width: auto; min-width: var(--sf-slide-min); max-width: 86vw; scroll-snap-align: start; }
+.sf-kiosk-grid.slide .sf-kiosk-card-img { aspect-ratio: auto; background: none; line-height: 0; }
+.sf-kiosk-grid.slide .sf-kiosk-card-img:has(.sf-kiosk-ph) { aspect-ratio: 1; background: color-mix(in srgb, var(--sf-accent-color, #7C3AED) 8%, #F1F5F9); }
 .sf-kiosk-grid.slide .sf-kiosk-card-img img,
-.sf-kiosk-grid.slide .sf-kiosk-card-img video { height: auto; max-height: 55vh; max-height: 55dvh; object-fit: contain; }
+.sf-kiosk-grid.slide .sf-kiosk-card-img video { height: var(--sf-slide-h); width: auto; min-width: 100%; max-width: 86vw; object-fit: cover; }
+.sf-kiosk-grid.slide .sf-kiosk-card-body { width: 0; min-width: 100%; box-sizing: border-box; }
 @media (orientation: landscape) {
-  .sf-kiosk-grid.slide .sf-kiosk-card { width: 30vw; }
-  .sf-kiosk-grid.slide .sf-kiosk-card-img img,
-  .sf-kiosk-grid.slide .sf-kiosk-card-img video { max-height: 50vh; max-height: 50dvh; }
+  .sf-kiosk-grid.slide { --sf-slide-h: 44vh; --sf-slide-h: 44dvh; --sf-slide-min: 22vw; }
 }
 
 /* ── Kiosk checkout, one step at a time ──────────────────────────────── */

@@ -10,7 +10,7 @@ const supabase = createClient(
 )
 
 export async function POST(req: NextRequest) {
-  const { driverId, storeId, title, body, url } = await req.json()
+  const { driverId, storeId, title, body, url, excludeDriverId } = await req.json()
   if (!driverId && !storeId) return NextResponse.json({ error: 'missing driverId or storeId' }, { status: 400 })
 
   let subs: { subscription: unknown }[] | null = null
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
       const busyIds = new Set((busyRows ?? []).map((r: { driver_id: string }) => r.driver_id))
       const availableIds = activeDrivers
         .map(d => d.id)
-        .filter(id => !busyIds.has(id))
+        .filter(id => !busyIds.has(id) && id !== excludeDriverId)
 
       if (availableIds.length) {
         const { data } = await supabase

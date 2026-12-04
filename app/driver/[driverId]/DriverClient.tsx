@@ -131,6 +131,12 @@ export default function DriverClient({
   const [delivery, setDelivery]         = useState<ActiveDelivery | null>(initialDelivery)
   const [completing, setCompleting]     = useState(false)
   const [confirmFor, setConfirmFor]     = useState<string | null>(null)
+  // letting go of the order in hand (it returns to the list for another driver)
+  const [releaseFor, setReleaseFor]     = useState<string | null>(null)
+  const [releaseReason, setReleaseReason] = useState('')
+  const [releasing, setReleasing]       = useState(false)
+  const [releaseError, setReleaseError] = useState('')
+  const releasedOrders = useRef<Set<string>>(new Set())
   const [gpsStatus, setGpsStatus]       = useState<GpsStatus>('requesting')
   const [lastUpdate, setLastUpdate]     = useState<Date | null>(null)
   const [driverPos, setDriverPos]       = useState<[number, number] | null>(null)
@@ -505,7 +511,7 @@ export default function DriverClient({
         .not('driver_id', 'is', null),
     ])
     const claimedIds = new Set((claimed ?? []).map((d: { order_id: string }) => d.order_id))
-    const open = (ready ?? []).filter((o: { id: string }) => !claimedIds.has(o.id)) as AvailableOrder[]
+    const open = (ready ?? []).filter((o: { id: string }) => !claimedIds.has(o.id) && !releasedOrders.current.has(o.id)) as AvailableOrder[]
     setOrders(open)
     // a new order to take: tone + voice (not while a delivery is in hand: the list is hidden then)
     const known = seenOrders.current
@@ -704,6 +710,36 @@ export default function DriverClient({
     setCompleting(false)
   }
 
+  // ── Let go of the order: it goes back to the list for another driver ──
+  async function releaseDelivery() {
+    if (!delivery) return
+    setReleasing(true); setReleaseError('')
+    try {
+      const res = await fetch('/api/driver-release', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deliveryId: delivery.id, driverId, reason: releaseReason }),
+      })
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}))
+        setReleaseError(json.error ?? 'No se pudo soltar el pedido. Intenta de nuevo.')
+        setReleasing(false)
+        return
+      }
+    } catch {
+      setReleaseError('Sin conexión. Intenta de nuevo.')
+      setReleasing(false)
+      return
+    }
+    // not offered back to the driver who just let it go
+    if (delivery.order_id) releasedOrders.current.add(delivery.order_id)
+    autoNavRef.current = null
+    stopNavigation()
+    setDelivery(null)
+    setReleaseFor(null); setReleaseReason(''); setReleasing(false)
+    loadOrders()
+  }
+
   // ── Navigation ────────────────────────────────────────────────────
   // `reroute` = the driver left the road: the new line replaces the old one
   // without leaving navigation or blanking the screen
@@ -870,6 +906,36 @@ export default function DriverClient({
                 Sí, pedido entregado
               </button>
               <button className="dsp-confirm-no" onClick={() => setConfirmFor(null)}>Todavía no</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Let go of the order: it goes back to the list for another driver */}
+      {delivery && releaseFor === delivery.id && (
+        <div className="dsp-day-overlay" onClick={() => { if (!releasing) setReleaseFor(null) }}>
+          <div className="dsp-day-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label="Soltar pedido">
+            <div className="dsp-day-grip" />
+            <div className="dsp-day-head">
+              <div>
+                <div className="dsp-day-title">¿Soltar este pedido?</div>
+                <div className="dsp-day-date">{delivery.customer_name}</div>
+              </div>
+            </div>
+            <div className="dsp-day-body">
+              <div className="dsp-confirm-warn">Volverá a la lista para que otro motorizado lo tome, y la tienda será avisada. Ya no verás los datos del cliente.</div>
+              <div className="dsp-release-lbl">Motivo (opcional)</div>
+              <div className="dsp-release-reasons">
+                {['Problema con mi vehículo', 'Tuve una emergencia', 'Ya no alcanzo a llevarlo'].map(r => (
+                  <button key={r} type="button" className={`dsp-release-chip${releaseReason === r ? ' on' : ''}`} aria-pressed={releaseReason === r}
+                    onClick={() => setReleaseReason(cur => (cur === r ? '' : r))}>{r}</button>
+                ))}
+              </div>
+              {releaseError && <div className="dsp-release-error" role="alert">{releaseError}</div>}
+              <button className="dsp-confirm-yes dsp-release-yes" disabled={releasing} onClick={releaseDelivery}>
+                {releasing ? 'Soltando...' : 'Sí, soltar pedido'}
+              </button>
+              <button className="dsp-confirm-no" disabled={releasing} onClick={() => setReleaseFor(null)}>No, seguir con el pedido</button>
             </div>
           </div>
         </div>
@@ -1147,6 +1213,9 @@ export default function DriverClient({
                   disabled={completing}
                   onConfirm={() => setConfirmFor(delivery.id)}
                 />
+                <button type="button" className="dsp-release-link" onClick={() => { setReleaseError(''); setReleaseFor(delivery.id) }}>
+                  Ya no puedo llevar este pedido
+                </button>
               </div>
 
               {/* Proof lightbox */}

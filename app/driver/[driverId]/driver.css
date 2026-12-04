@@ -1649,3 +1649,25 @@
   color: var(--dsp-accent); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
 }
 .dsp-sound-test:active { background: color-mix(in srgb, var(--dsp-accent) 10%, transparent); }
+
+/* Let go of the order in hand */
+.dsp-release-link {
+  display: block; width: 100%; margin-top: 8px; padding: 8px; border: none; background: none; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 700; color: #DC2626; text-align: center; text-decoration: underline;
+}
+.dsp-release-lbl { font-size: 12px; font-weight: 700; color: #64748B; margin-bottom: 8px; }
+.dsp-release-reasons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.dsp-release-chip {
+  border: 1.5px solid #E2E8F0; background: #fff; color: #0F172A; border-radius: 100px; padding: 9px 14px;
+  font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer;
+}
+.dsp-release-chip.on { border-color: #DC2626; background: #FEE2E2; color: #991B1B; }
+.dsp-release-error { font-size: 13px; color: #B91C1C; background: #FEE2E2; border-radius: 10px; padding: 9px 12px; margin-bottom: 10px; }
+.dsp-confirm-yes.dsp-release-yes { background: #DC2626; }
+.dsp-confirm-yes:disabled, .dsp-confirm-no:disabled { opacity: 0.6; cursor: default; }
+@media (prefers-color-scheme: dark) {
+  .dsp-release-chip { background: #1E293B; border-color: #334155; color: #F1F5F9; }
+  .dsp-release-chip.on { background: #450a0a; border-color: #DC2626; color: #FCA5A5; }
+  .dsp-release-lbl { color: #94A3B8; }
+  .dsp-release-link { color: #F87171; }
+}

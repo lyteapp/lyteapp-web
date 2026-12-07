@@ -16,6 +16,8 @@ export default function StoreOpenControl({ storeId, compact = false }: { storeId
   const [message, setMessage] = useState('')
   const [notifyEmail, setNotifyEmail] = useState('')
   const [accountEmail, setAccountEmail] = useState('')
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -48,6 +50,27 @@ export default function StoreOpenControl({ storeId, compact = false }: { storeId
   const state = storeOpenState(cs, hours)
   const closedByHand = !!cs.storeClosed
   const anyDayOpen = Object.values(hours ?? {}).some(d => d?.open)
+
+  async function sendTestEmail() {
+    setTesting(true); setTestResult(null)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) { setTestResult({ ok: false, text: 'Tu sesión venció. Vuelve a entrar.' }); return }
+      const res = await fetch('/api/store-toggle-notice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ storeId, test: true }),
+      })
+      const json = await res.json().catch(() => ({})) as { ok?: boolean; to?: string; error?: string }
+      setTestResult(json.ok
+        ? { ok: true, text: `Enviado a ${json.to}. Revisa tu bandeja y el spam.` }
+        : { ok: false, text: json.error ?? 'No se pudo enviar.' })
+    } catch {
+      setTestResult({ ok: false, text: 'Sin conexión. Intenta de nuevo.' })
+    } finally {
+      setTesting(false)
+    }
+  }
 
   async function toggleClosed() {
     const closing = !closedByHand
@@ -120,6 +143,12 @@ export default function StoreOpenControl({ storeId, compact = false }: { storeId
             />
             <div style={{ fontSize: 12, color: '#64748B', marginTop: 4 }}>
               Cada vez que la tienda se abre o se cierra a mano, llega un correo a <b style={{ color: '#0F172A' }}>{cs.storeToggleEmail || accountEmail || 'el correo de tu cuenta'}</b>.{!cs.storeToggleEmail && ' Si quieres otro, escríbelo arriba.'}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 8 }}>
+              <button type="button" onClick={sendTestEmail} disabled={testing} style={{ border: '1.5px solid #E2E8F0', background: '#fff', borderRadius: 8, padding: '7px 12px', fontFamily: 'inherit', fontSize: 12, fontWeight: 700, color: '#0F172A', cursor: testing ? 'wait' : 'pointer', opacity: testing ? 0.6 : 1 }}>
+                {testing ? 'Enviando...' : 'Enviar correo de prueba'}
+              </button>
+              {testResult && <span role="status" style={{ fontSize: 12, color: testResult.ok ? '#166534' : '#B91C1C' }}>{testResult.text}</span>}
             </div>
           </div>
 

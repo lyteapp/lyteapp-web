@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { after } from 'next/server'
 import { collectedLines } from '../../lib/cxc'
+import { emailStoreToggle } from '../../lib/storeToggleEmail'
 import { storeOpenState, type CloseSettings, type OperatingHours } from '../../lib/storeHours'
 
 const supa = createClient(
@@ -274,15 +275,12 @@ async function setStoreClosed(req: Request, body: Record<string, unknown>) {
   const origin = new URL(req.url).origin
   const text = `${closed ? 'Tienda cerrada' : 'Tienda abierta'} por ${who}`
   after(async () => {
-    try {
-      await fetch(new URL('/api/push-owner', origin), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ storeId, title: closed ? 'Tienda cerrada' : 'Tienda abierta', body: text, url: '/dashboard/caja' }),
-      })
-    } catch (err) {
-      console.error('push-owner notify failed', err)
-    }
+    const push = fetch(new URL('/api/push-owner', origin), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storeId, title: closed ? 'Tienda cerrada' : 'Tienda abierta', body: text, url: '/dashboard/caja' }),
+    }).catch(err => console.error('push-owner notify failed', err))
+    await Promise.all([push, emailStoreToggle({ storeId, closed, who, at })])
   })
   return Response.json({ ok: true, closed, by: who, at })
 }

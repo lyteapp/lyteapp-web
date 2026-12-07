@@ -47,7 +47,18 @@ export default function StoreOpenControl({ storeId, compact = false }: { storeId
   const anyDayOpen = Object.values(hours ?? {}).some(d => d?.open)
 
   async function toggleClosed() {
-    await save({ storeClosed: !closedByHand, storeClosedBy: 'Administrador', storeClosedAt: new Date().toISOString() })
+    const closing = !closedByHand
+    const ok = await save({ storeClosed: closing, storeClosedBy: 'Administrador', storeClosedAt: new Date().toISOString() })
+    if (!ok) return
+    // the owner gets an email about it, like when Caja does it
+    const { data: { session } } = await supabase.auth.getSession()
+    if (session) {
+      fetch('/api/store-toggle-notice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ storeId, closed: closing }),
+      }).catch(() => {})
+    }
   }
 
   const pill = state.open

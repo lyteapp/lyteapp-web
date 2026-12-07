@@ -242,19 +242,21 @@ async function setStoreClosed(req: Request, body: Record<string, unknown>) {
   const { storeId, closed, code, verifiedBy } = body as { storeId?: string; closed?: unknown; code?: unknown; verifiedBy?: string }
   if (!storeId || typeof closed !== 'boolean') return Response.json({ error: 'Missing fields' }, { status: 400 })
 
+  // The code typed here is what counts, not the PIN the tablet logged in with (which can be
+  // out of date after the owner changes cashiers): it also says whose name goes on the change.
+  // A store with no cashier codes has none to ask.
   const pin = req.headers.get('x-cajero-pin') ?? ''
-  const result = await verifyPin(storeId, pin)
-  if (result.denied) return Response.json({ error: 'PIN incorrecto' }, { status: 401 })
-  if (!result.store) return Response.json({ error: 'Tienda no encontrada' }, { status: 404 })
-
-  // the code typed to confirm decides who gets the name (a store with no cashier codes has none to ask)
-  let actor = result.cajera
+  let result: VerifyResult
   if (await hasCajaPin(storeId)) {
     const typed = typeof code === 'string' ? code.trim() : ''
-    const confirmed = typed ? await verifyPin(storeId, typed) : null
-    if (!confirmed || confirmed.denied || !confirmed.store) return Response.json({ error: 'Código incorrecto' }, { status: 403 })
-    actor = confirmed.cajera
+    result = typed ? await verifyPin(storeId, typed) : { store: null, cajera: null, denied: true }
+    if (result.denied) return Response.json({ error: 'Código incorrecto' }, { status: 403 })
+  } else {
+    result = await verifyPin(storeId, pin)
+    if (result.denied) return Response.json({ error: 'PIN incorrecto' }, { status: 401 })
   }
+  if (!result.store) return Response.json({ error: 'Tienda no encontrada' }, { status: 404 })
+  const actor = result.cajera
 
   // read again right before writing so a setting changed meanwhile in the dashboard is kept
   const { data: row } = await supa.from('stores').select('checkout_settings').eq('id', storeId).maybeSingle()

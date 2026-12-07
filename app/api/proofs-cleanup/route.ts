@@ -1,12 +1,13 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest } from 'next/server'
 
-// Vercel cron, daily: payment-proof photos are only kept for a month.
+// Vercel cron, daily: payment-proof photos are only kept for 15 days. Only the photo goes (and the
+// link to it): the order and its payment data stay.
 // Proofs live at store-assets/orders/proofs/<storeId>/<orderId>.<ext>; every
 // store's folder is swept, files older than RETENTION_DAYS are deleted and the
 // matching order's payment_proof_url is cleared so nothing points at a missing file.
 
-const RETENTION_DAYS = 30
+const RETENTION_DAYS = 15
 const BUCKET = 'store-assets'
 const ROOT = 'orders/proofs'
 const PAGE = 1000

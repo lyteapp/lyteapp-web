@@ -182,16 +182,31 @@ export default function CajaPage() {
     toastRef.current = setTimeout(() => setToast(null), 2400)
   }
 
-  const fetchOrders = useCallback(async (sid: string) => {
-    const since = new Date(); since.setDate(since.getDate() - 90)
-    const { data } = await supabase
-      .from('orders')
-      .select('id,customer_name,customer_phone,payment_method,payment_proof_url,payment_verified_by,payment_split,payment_modified_by,payment_modified_at,payment_note,payment_note_by,total,status,created_at,cxc_amount,cxc_by,cxc_at,cxc_collected_at,cxc_collected_by,cxc_collected_method')
-      .eq('store_id', sid)
-      .gte('created_at', since.toISOString())
-      .order('created_at', { ascending: false })
-      .limit(5000)
-    setOrders(data ?? [])
+  // The orders of the chosen days, all of them: the API gives at most 1000 rows a request, so read page by page
+  const loadSeq = useRef(0)
+  const rangeRef = useRef({ from: dateFrom, to: dateTo })
+  useEffect(() => { rangeRef.current = { from: dateFrom, to: dateTo } }, [dateFrom, dateTo])
+  const fetchOrders = useCallback(async (sid: string, from: Date, to: Date) => {
+    const seq = ++loadSeq.current
+    const start = new Date(from.getFullYear(), from.getMonth(), from.getDate())
+    const end = new Date(to.getFullYear(), to.getMonth(), to.getDate(), 23, 59, 59, 999)
+    const rows: Order[] = []
+    for (let a = 0; ; a += 1000) {
+      const { data, error } = await supabase
+        .from('orders')
+        .select('id,customer_name,customer_phone,payment_method,payment_proof_url,payment_verified_by,payment_split,payment_modified_by,payment_modified_at,payment_note,payment_note_by,total,status,created_at,cxc_amount,cxc_by,cxc_at,cxc_collected_at,cxc_collected_by,cxc_collected_method')
+        .eq('store_id', sid)
+        .gte('created_at', start.toISOString())
+        .lte('created_at', end.toISOString())
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(a, a + 999)
+      if (error) return // keep what is on screen rather than showing a partial list
+      rows.push(...((data ?? []) as Order[]))
+      if (!data || data.length < 1000) break
+    }
+    if (seq !== loadSeq.current) return // another day was picked meanwhile
+    setOrders(rows)
     const { data: open } = await supabase
       .from('orders')
       .select('id,customer_name,customer_phone,payment_method,total,status,created_at,order_number,payment_note,payment_note_by,cxc_amount,cxc_by,cxc_at')
@@ -211,11 +226,15 @@ export default function CajaPage() {
         const cs = (data.checkout_settings as Record<string, unknown>) ?? {}
         setCheckoutSettings(cs)
         setCajeras((cs.cajeros as { id: string; name: string; pin: string }[]) ?? [])
-        fetchOrders(storeId)
       }
       setLoading(false)
     })
-  }, [storeId, fetchOrders])
+  }, [storeId])
+
+  // The orders follow the days chosen in the calendar
+  useEffect(() => {
+    if (storeId) fetchOrders(storeId, dateFrom, dateTo)
+  }, [storeId, dateFrom, dateTo, fetchOrders])
 
   // Realtime orders
   useEffect(() => {
@@ -223,7 +242,7 @@ export default function CajaPage() {
     const channel = supabase
       .channel(`dashboard-caja-${storeId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `store_id=eq.${storeId}` },
-        () => fetchOrders(storeId))
+        () => fetchOrders(storeId, rangeRef.current.from, rangeRef.current.to))
       .subscribe()
     return () => { supabase.removeChannel(channel) }
   }, [storeId, fetchOrders])

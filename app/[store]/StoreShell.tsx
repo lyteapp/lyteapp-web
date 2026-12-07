@@ -436,7 +436,7 @@ type Product = {
   // back to [category_id] server-side if product_categories isn't populated.
   category_ids?: string[]
 }
-type PaymentMethod = { type: string; label: string; enabled: boolean; details: Record<string, string> }
+type PaymentMethod = { type: string; label: string; enabled: boolean; details: Record<string, string>; pickupOnly?: boolean }
 type SavedLocation = { id: string; label: string; address: string; lat: number | null; lng: number | null }
 type DeliveryZone  = { id: string; name: string; fee: number; color: string; radius_m: number; center_lat: number; center_lng: number }
 type LastOrderItem = { product_id: string | null; product_name: string; product_price: number; quantity: number; selected_options: SelectedOptions | null }
@@ -475,9 +475,9 @@ function parsePaymentMethods(raw: unknown): PaymentMethod[] {
   if (!raw) return []
   if (Array.isArray(raw)) return raw as PaymentMethod[]
   if (typeof raw === 'object') {
-    return Object.entries(raw as Record<string, { enabled?: boolean; values?: Record<string, string> }>)
+    return Object.entries(raw as Record<string, { enabled?: boolean; values?: Record<string, string>; pickupOnly?: boolean }>)
       .filter(([, v]) => v?.enabled)
-      .map(([key, v]) => ({ type: key, label: PM_LABELS[key] ?? key, enabled: true, details: v?.values ?? {} }))
+      .map(([key, v]) => ({ type: key, label: PM_LABELS[key] ?? key, enabled: true, details: v?.values ?? {}, pickupOnly: !!v?.pickupOnly }))
   }
   return []
 }
@@ -1344,7 +1344,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
     setShowReorder(false)
     goToCheckout()
   }
-  const [selectedPayment, setSelectedPayment]   = useState('')
+  const [pickedPayment, setSelectedPayment]   = useState('')
   const [paymentFreeText, setPaymentFreeText]   = useState('')
   const bcvRate = initialBcvRate ?? null
   const [paymentProofFile, setPaymentProofFile]       = useState<File | null>(null)
@@ -2087,7 +2087,12 @@ export default function StoreShell({ store, products, categories = [], initialBc
   function getProdQty(productId: string): number {
     return Object.values(cart).filter(i => (i.productId ?? i.id) === productId).reduce((s, i) => s + i.quantity, 0)
   }
-  const enabledMethods = parsePaymentMethods(store.payment_methods)
+  const allMethods = parsePaymentMethods(store.payment_methods)
+  // A method set "solo retiro en tienda" (the point of sale) is offered only to pick up in the store
+  // or at the kiosk; if the customer had picked it and then switches to delivery, it is no longer chosen
+  const inStoreOrder = deliveryType === 'pickup' || kioskActive
+  const enabledMethods = allMethods.filter(m => !m.pickupOnly || inStoreOrder)
+  const selectedPayment = enabledMethods.some(m => m.type === pickedPayment) || !allMethods.some(m => m.type === pickedPayment) ? pickedPayment : ''
   // Payments the staff collects in person, so no receipt photo: the store's
   // point-of-sale terminal (anywhere — online it's charged at pickup or on
   // delivery), and, at a kiosk, cash too. The Caja screen lists them to

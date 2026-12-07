@@ -28,6 +28,8 @@ interface PaymentMethod {
   id: string; name: string; icon: string; enabled: boolean
   fields: { key: string; label: string; placeholder: string }[]
   values: Record<string, string>
+  /** offered only when the customer picks up in the store (or orders at the kiosk) */
+  pickupOnly?: boolean
 }
 const METHODS: Omit<PaymentMethod, 'enabled' | 'values'>[] = [
   { id: 'pago_movil', name: 'Pago Movil', icon: 'PM', fields: [
@@ -260,10 +262,10 @@ export default function CheckoutPage() {
         const nextNum = (store as Record<string, unknown>).order_number_next
         const loadedNum = typeof nextNum === 'number' ? String(nextNum) : '1'
         setOrderNumberNext(loadedNum)
-        const pm = (store.payment_methods ?? {}) as Record<string, { enabled: boolean; values: Record<string, string> }>
+        const pm = (store.payment_methods ?? {}) as Record<string, { enabled: boolean; values: Record<string, string>; pickupOnly?: boolean }>
         const loadedMethods = METHODS.map(m => {
           const s = pm[m.id]
-          return s ? { ...m, enabled: s.enabled ?? false, values: s.values ?? {} } : { ...m, enabled: false, values: {} }
+          return s ? { ...m, enabled: s.enabled ?? false, values: s.values ?? {}, pickupOnly: !!s.pickupOnly } : { ...m, enabled: false, values: {} }
         })
         setMethods(loadedMethods)
         setSavedSnap({ settings: loadedSettings, orderNumberNext: loadedNum, methods: loadedMethods })
@@ -332,8 +334,8 @@ export default function CheckoutPage() {
   async function savePagos() {
     if (!storeId) return false
     setSavingPagos(true); setPagosError(''); setSuccessPagos(false)
-    const pm: Record<string, { enabled: boolean; values: Record<string, string> }> = {}
-    for (const m of methods) pm[m.id] = { enabled: m.enabled, values: m.values }
+    const pm: Record<string, { enabled: boolean; values: Record<string, string>; pickupOnly?: boolean }> = {}
+    for (const m of methods) pm[m.id] = { enabled: m.enabled, values: m.values, ...(m.pickupOnly ? { pickupOnly: true } : {}) }
     const { error: err } = await supabase.from('stores').update({ payment_methods: pm }).eq('id', storeId)
     setSavingPagos(false)
     if (err) { setPagosError(err.message); return false }
@@ -345,7 +347,7 @@ export default function CheckoutPage() {
   }
 
   const settingsDirty = !!savedSnap && (stableJson(settings) !== stableJson(savedSnap.settings) || orderNumberNext !== savedSnap.orderNumberNext)
-  const pagosDirty = !!savedSnap && stableJson(methods.map(m => [m.id, m.enabled, m.values])) !== stableJson(savedSnap.methods.map(m => [m.id, m.enabled, m.values]))
+  const pagosDirty = !!savedSnap && stableJson(methods.map(m => [m.id, m.enabled, m.values, !!m.pickupOnly])) !== stableJson(savedSnap.methods.map(m => [m.id, m.enabled, m.values, !!m.pickupOnly]))
   const hasUnsaved = settingsDirty || pagosDirty
 
   async function saveAll() {
@@ -432,6 +434,20 @@ export default function CheckoutPage() {
                             </div>
                           ))}
                         </div>
+                        {m.id === 'punto_venta' && (
+                          <div className="cn-toggle-row" style={{ marginTop: 14, paddingBottom: 0 }}>
+                            <div className="cn-toggle-info">
+                              <div className="cn-toggle-label">Solo para retiro en tienda</div>
+                              <div className="cn-toggle-hint">El punto de venta solo le aparece al cliente que elige retirar en tienda (o que pide en el kiosko). En domicilio y envío nacional no se ofrece.</div>
+                              {m.pickupOnly && !settings.deliveryTypes.pickup && (
+                                <div style={{ fontSize: 12, color: '#92400E', background: '#FEF3C7', borderRadius: 8, padding: '6px 10px', marginTop: 8 }}>
+                                  Tu tienda no tiene activado el retiro en tienda (Tipo de entrega), así que el punto de venta no aparecería en la tienda en línea.
+                                </div>
+                              )}
+                            </div>
+                            <Toggle checked={!!m.pickupOnly} onChange={v => setMethods(prev => prev.map(x => x.id === m.id ? { ...x, pickupOnly: v } : x))} />
+                          </div>
+                        )}
                         {m.id === 'pago_movil' && (
                           <div className="cn-field" style={{ marginTop: 14, marginBottom: 0 }}>
                             <div className="cn-label">QR de Pago Móvil <span style={{ fontWeight: 400, color: '#94A3B8' }}>(opcional)</span></div>

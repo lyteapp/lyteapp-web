@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { supabase } from '../lib/supabase'
-import { soldAmount } from '../lib/cxc'
+import { soldAmount, CXC } from '../lib/cxc'
 import { fetchCxcInSales } from '../lib/cxcSetting'
+import { useOrdersTick } from '../lib/useOrdersLive'
 
 // The live delivery map (same one as the Delivery section), loaded only
 // when its widget is on the home
@@ -81,6 +82,7 @@ function Empty({ children }: { children: React.ReactNode }) {
 function Summary({ storeId }: WidgetProps) {
   const [period, setPeriod] = useState<'day' | 'week' | 'month'>('day')
   const [s, setS] = useState({ sales: 0, orders: 0, ticket: 0, newCustomers: 0 })
+  const tick = useOrdersTick(storeId)
   useEffect(() => {
     let off = false
     ;(async () => {
@@ -106,7 +108,7 @@ function Summary({ storeId }: WidgetProps) {
       if (!off) setS({ sales, orders: ok.length, ticket: ok.length ? sales / ok.length : 0, newCustomers })
     })()
     return () => { off = true }
-  }, [storeId, period])
+  }, [storeId, period, tick])
   const label = period === 'day' ? 'Hoy' : period === 'week' ? 'Esta semana' : 'Este mes'
   return (
     <>
@@ -200,6 +202,7 @@ function ActiveOrders({ storeId }: WidgetProps) {
 // ── Ventas de la semana (barras por día) ─────────────────────────────────
 function SalesWeek({ storeId }: WidgetProps) {
   const [days, setDays] = useState<{ label: string; total: number }[]>([])
+  const tick = useOrdersTick(storeId)
   useEffect(() => {
     let off = false
     ;(async () => {
@@ -220,7 +223,7 @@ function SalesWeek({ storeId }: WidgetProps) {
       if (!off) setDays(list)
     })()
     return () => { off = true }
-  }, [storeId])
+  }, [storeId, tick])
   const max = Math.max(1, ...days.map(d => d.total))
   const sum = days.reduce((a, d) => a + d.total, 0)
   return (
@@ -353,28 +356,34 @@ const PAY_LABEL: Record<string, string> = {
 }
 function CashToday({ storeId }: WidgetProps) {
   const [rows, setRows] = useState<{ method: string; total: number; n: number }[] | null>(null)
+  const tick = useOrdersTick(storeId)
   useEffect(() => {
     let off = false
     ;(async () => {
       const [{ data }, inSales] = await Promise.all([
-        supabase.from('orders').select('payment_method, total, status, cxc_amount, cxc_collected_at')
+        supabase.from('orders').select('payment_method, payment_split, total, status, cxc_amount, cxc_collected_at')
           .eq('store_id', storeId).gte('created_at', startOfToday().toISOString()),
         fetchCxcInSales(storeId),
       ])
       const by = new Map<string, { method: string; total: number; n: number }>()
       for (const o of data ?? []) {
         if (o.status === 'cancelled') continue
-        const sold = soldAmount(o, inSales)
-        if (sold <= 0 && Number(o.total ?? 0) > 0) continue // all of it still owed
-        const key = (o.payment_method || 'Sin método').toLowerCase()
-        const cur = by.get(key) ?? { method: PAY_LABEL[key] ?? (o.payment_method || 'Sin método'), total: 0, n: 0 }
-        cur.total += sold; cur.n++
-        by.set(key, cur)
+        // a mixed payment counts each part under its own method
+        const split = o.payment_split as { method: string; amount: number }[] | null
+        const parts = split?.length ? split : [{ method: o.payment_method ?? '', amount: Number(o.total ?? 0) }]
+        for (const p of parts) {
+          if (!inSales && p.method === CXC) continue // still owed
+          const name = p.method || 'Sin método'
+          const key = name.toLowerCase()
+          const cur = by.get(key) ?? { method: PAY_LABEL[key] ?? name, total: 0, n: 0 }
+          cur.total += Number(p.amount); cur.n++
+          by.set(key, cur)
+        }
       }
       if (!off) setRows([...by.values()].sort((a, b) => b.total - a.total))
     })()
     return () => { off = true }
-  }, [storeId])
+  }, [storeId, tick])
   const sum = (rows ?? []).reduce((a, r) => a + r.total, 0)
   return (
     <>

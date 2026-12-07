@@ -1,13 +1,14 @@
 'use client'
 
-import { useEffect, useState, useCallback, useMemo } from 'react'
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useDashboardStore } from '../../lib/DashboardStoreProvider'
 import '../home.css'
 import './analitics.css'
 import LyteLeafLoader from '../../components/LyteLeafLoader'
-import { soldAmount } from '../../lib/cxc'
+import { soldAmount, CXC } from '../../lib/cxc'
 import { fetchCxcInSales } from '../../lib/cxcSetting'
+import { useOrdersTick } from '../../lib/useOrdersLive'
 
 // ── Types ──
 type SaleOrder = {
@@ -15,6 +16,8 @@ type SaleOrder = {
   created_at: string
   total: number
   payment_method: string | null
+  /** a mixed payment: how much was paid with each method */
+  payment_split?: { method: string; amount: number }[] | null
   status: string
   cxc_amount?: number | null
   cxc_collected_at?: string | null
@@ -74,6 +77,20 @@ const METHOD_CURRENCY: Record<string, { label: string; currency: string; symbol:
 function getCurrencyInfo(method: string | null) {
   if (!method) return { label: 'Sin metodo', currency: 'USD', symbol: '$' }
   return METHOD_CURRENCY[method.toLowerCase().trim()] ?? { label: method, currency: 'USD', symbol: '$' }
+}
+
+// What each payment brought in, by method: a mixed payment counts each part under its own method
+// (a part still owed on CXC does not count when the store leaves it out of the sales)
+function payLinesOf(orders: SaleOrder[], cxcInSales: boolean) {
+  const out: { info: ReturnType<typeof getCurrencyInfo>; amount: number }[] = []
+  for (const o of orders) {
+    const parts = o.payment_split?.length ? o.payment_split : [{ method: o.payment_method ?? '', amount: Number(o.total) }]
+    for (const p of parts) {
+      if (!cxcInSales && p.method === CXC) continue
+      out.push({ info: getCurrencyInfo(p.method || null), amount: Number(p.amount) })
+    }
+  }
+  return out
 }
 
 // ── Date helpers ──
@@ -206,6 +223,9 @@ function haversineM(lat1: number, lng1: number, lat2: number, lng2: number) {
 export default function AnaliticsPage() {
   const { storeId } = useDashboardStore()
 
+  const lastTick = useRef(0)
+  const ordersTick = useOrdersTick(storeId)
+
   // Sales
   const [preset, setPreset]           = useState<Preset | null>('mes')
   const [salesFromStr, setSalesFromStr] = useState(() => toStr(presetDates('mes').from))
@@ -237,19 +257,19 @@ export default function AnaliticsPage() {
   const [activeTab, setActiveTab] = useState<'ventas' | 'operaciones' | 'zonas' | 'entregas' | 'productos'>('ventas')
 
   // ── Loaders ──
-  const loadSales = useCallback(async (sid: string, from: Date, to: Date, prevFrom: Date, prevTo: Date) => {
-    setSalesLoading(true)
+  const loadSales = useCallback(async (sid: string, from: Date, to: Date, prevFrom: Date, prevTo: Date, silent = false) => {
+    if (!silent) setSalesLoading(true)
     const [curRes, prevRes, inSales] = await Promise.all([
       supabase
         .from('orders')
-        .select('id,created_at,total,payment_method,status,cxc_amount,cxc_collected_at')
+        .select('id,created_at,total,payment_method,payment_split,status,cxc_amount,cxc_collected_at')
         .eq('store_id', sid)
         .neq('status', 'cancelled')
         .gte('created_at', sod(from).toISOString())
         .lte('created_at', eod(to).toISOString()),
       supabase
         .from('orders')
-        .select('id,created_at,total,payment_method,status,cxc_amount,cxc_collected_at')
+        .select('id,created_at,total,payment_method,payment_split,status,cxc_amount,cxc_collected_at')
         .eq('store_id', sid)
         .neq('status', 'cancelled')
         .gte('created_at', sod(prevFrom).toISOString())
@@ -341,6 +361,9 @@ export default function AnaliticsPage() {
     if (!storeId || !salesFromStr || !salesToStr) return
     const from = new Date(salesFromStr + 'T00:00:00')
     const to   = new Date(salesToStr   + 'T00:00:00')
+    // a change in the orders (a payment set or modified) reloads quietly; a new period shows the loader
+    const silent = ordersTick !== lastTick.current
+    lastTick.current = ordersTick
     let prevFrom: Date, prevTo: Date
     if (preset) {
       const p = presetDates(preset)
@@ -350,8 +373,8 @@ export default function AnaliticsPage() {
       prevTo   = new Date(from.getTime() - 86400000)
       prevFrom = new Date(prevTo.getTime() - diffMs)
     }
-    loadSales(storeId, from, to, prevFrom, prevTo)
-  }, [storeId, salesFromStr, salesToStr, preset, loadSales])
+    loadSales(storeId, from, to, prevFrom, prevTo, silent)
+  }, [storeId, salesFromStr, salesToStr, preset, loadSales, ordersTick])
 
   useEffect(() => {
     if (storeId) loadDeliveries(storeId, dateFrom, dateTo)
@@ -381,25 +404,17 @@ export default function AnaliticsPage() {
   const changePct      = prevTotalUSD > 0 ? ((totalUSD - prevTotalUSD) / prevTotalUSD) * 100 : null
   const countChangePct = prevCount > 0 ? ((orderCount - prevCount) / prevCount) * 100 : null
 
-  const vesTotalUSD = salesOrders
-    .filter(o => getCurrencyInfo(o.payment_method).currency === 'VES')
-    .reduce((s, o) => s + soldAmount(o, cxcInSales), 0)
-  const usdTotal = salesOrders
-    .filter(o => getCurrencyInfo(o.payment_method).currency === 'USD')
-    .reduce((s, o) => s + soldAmount(o, cxcInSales), 0)
-  const usdtTotal = salesOrders
-    .filter(o => getCurrencyInfo(o.payment_method).currency === 'USDT')
-    .reduce((s, o) => s + soldAmount(o, cxcInSales), 0)
+  const payLines = payLinesOf(salesOrders, cxcInSales)
+  const vesTotalUSD = payLines.filter(l => l.info.currency === 'VES').reduce((s, l) => s + l.amount, 0)
+  const usdTotal = payLines.filter(l => l.info.currency === 'USD').reduce((s, l) => s + l.amount, 0)
+  const usdtTotal = payLines.filter(l => l.info.currency === 'USDT').reduce((s, l) => s + l.amount, 0)
 
   const methodTotals = useMemo(() => {
     const map: Record<string, { label: string; currency: string; symbol: string; total: number }> = {}
-    salesOrders.forEach(o => {
-      const sold = soldAmount(o, cxcInSales)
-      if (sold <= 0 && Number(o.total) > 0) return // all of it still owed
-      const info = getCurrencyInfo(o.payment_method)
-      if (!map[info.label]) map[info.label] = { ...info, total: 0 }
-      map[info.label].total += sold
-    })
+    for (const l of payLinesOf(salesOrders, cxcInSales)) {
+      if (!map[l.info.label]) map[l.info.label] = { ...l.info, total: 0 }
+      map[l.info.label].total += l.amount
+    }
     return Object.values(map).sort((a, b) => b.total - a.total)
   }, [salesOrders, cxcInSales])
 

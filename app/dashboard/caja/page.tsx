@@ -8,6 +8,8 @@ import './caja.css'
 import LyteLeafLoader from '../../components/LyteLeafLoader'
 import { salesSummary } from '../../lib/cxc'
 import StoreOpenControl from '../StoreOpenControl'
+import { getCurrencyInfo } from './payMethods'
+import { exportCajaPagos } from './exportPagos'
 
 type Order = {
   id: string
@@ -32,27 +34,6 @@ type Order = {
   total: number
   status: string
   created_at: string
-}
-
-const METHOD_CURRENCY: Record<string, { label: string; currency: string; symbol: string }> = {
-  'pago movil':       { label: 'Pago Movil',       currency: 'VES', symbol: 'Bs' },
-  'pago móvil':       { label: 'Pago Movil',       currency: 'VES', symbol: 'Bs' },
-  'efectivo bs':      { label: 'Efectivo Bs',      currency: 'VES', symbol: 'Bs' },
-  'transferencia':    { label: 'Transferencia',    currency: 'VES', symbol: 'Bs' },
-  'transferencia bs': { label: 'Transferencia Bs', currency: 'VES', symbol: 'Bs' },
-  'punto de venta':   { label: 'Punto de Venta',   currency: 'VES', symbol: 'Bs' },
-  'punto_venta':      { label: 'Punto de Venta',   currency: 'VES', symbol: 'Bs' },
-  'zelle':            { label: 'Zelle',            currency: 'USD', symbol: '$'  },
-  'efectivo usd':     { label: 'Efectivo USD',     currency: 'USD', symbol: '$'  },
-  'efectivo':         { label: 'Efectivo USD',     currency: 'USD', symbol: '$'  },
-  'usdt':             { label: 'USDT',             currency: 'USDT', symbol: '₮' },
-  'binance':          { label: 'Binance Pay',      currency: 'USDT', symbol: '₮' },
-  'binance pay':      { label: 'Binance Pay',      currency: 'USDT', symbol: '₮' },
-}
-
-function getCurrencyInfo(method: string | null) {
-  if (!method) return { label: 'Sin metodo', currency: 'USD', symbol: '$' }
-  return METHOD_CURRENCY[method.toLowerCase().trim()] ?? { label: method, currency: 'USD', symbol: '$' }
 }
 
 function startOfDay(d: Date) {
@@ -146,7 +127,7 @@ function whatsappUrl(phone: string) {
 }
 
 export default function CajaPage() {
-  const { storeId } = useDashboardStore()
+  const { storeId, store } = useDashboardStore()
 
   // Config state
   const [loading, setLoading]       = useState(true)
@@ -179,6 +160,21 @@ export default function CajaPage() {
   const [dateFrom, setDateFrom]         = useState<Date>(() => startOfDay(new Date()))
   const [dateTo, setDateTo]             = useState<Date>(() => startOfDay(new Date()))
   const [showCalendar, setShowCalendar] = useState(false)
+  const [exporting, setExporting]       = useState(false)
+
+  // The payment data of the chosen days as an Excel file
+  async function exportExcel() {
+    if (!storeId || exporting) return
+    setExporting(true)
+    try {
+      const n = await exportCajaPagos({ storeId, storeName: store?.name ?? '', from: dateFrom, to: dateTo, cxcInSales: checkoutSettings.cxcInSales !== false, bcvRate })
+      showToast(n === 0 ? 'No hay pedidos en esas fechas' : `Excel descargado: ${n} pedido${n !== 1 ? 's' : ''}`)
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'No se pudo crear el Excel')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   function showToast(msg: string) {
     setToast(msg)
@@ -347,6 +343,19 @@ export default function CajaPage() {
                   <path fillRule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clipRule="evenodd"/>
                 </svg>
                 {dateLabel}
+              </button>
+              <button
+                onClick={exportExcel}
+                disabled={exporting}
+                className="cx-settings-btn"
+                title="Descargar los pagos de estas fechas en Excel"
+                style={exporting ? { opacity: 0.6, cursor: 'wait' } : undefined}
+              >
+                <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15">
+                  <path d="M10 3a1 1 0 011 1v6.586l1.793-1.793a1 1 0 111.414 1.414l-3.5 3.5a1 1 0 01-1.414 0l-3.5-3.5a1 1 0 111.414-1.414L9 10.586V4a1 1 0 011-1z"/>
+                  <path d="M4 14a1 1 0 011 1v1h10v-1a1 1 0 112 0v1a2 2 0 01-2 2H5a2 2 0 01-2-2v-1a1 1 0 011-1z"/>
+                </svg>
+                {exporting ? 'Creando...' : 'Excel'}
               </button>
               <button
                 onClick={() => setShowSettings(true)}

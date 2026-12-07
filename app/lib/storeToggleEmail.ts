@@ -3,7 +3,8 @@ import { Resend } from 'resend'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
 
-// Emails the store's owner (the account's address) when the store is opened or closed by hand.
+// Emails the store's owner when the store is opened or closed by hand: the address set in Ajustes
+// (storeToggleEmail), else the one of the owner's account.
 // Needs RESEND_API_KEY, and RESEND_FROM (an address on a domain verified in Resend) to reach anyone.
 // Never throws: a failed email must not undo the change.
 export async function emailStoreToggle({ storeId, closed, who, at }: { storeId: string; closed: boolean; who: string; at: string }) {
@@ -11,10 +12,14 @@ export async function emailStoreToggle({ storeId, closed, who, at }: { storeId: 
   if (!key) { console.warn('store toggle email skipped: RESEND_API_KEY is not set'); return }
   try {
     const supa = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_KEY!, { auth: { persistSession: false } })
-    const { data: store } = await supa.from('stores').select('name, owner_id').eq('id', storeId).maybeSingle()
+    const { data: store } = await supa.from('stores').select('name, owner_id, checkout_settings').eq('id', storeId).maybeSingle()
     if (!store?.owner_id) return
-    const { data: { user } } = await supa.auth.admin.getUserById(store.owner_id)
-    const to = user?.email
+    const custom = String((store.checkout_settings as { storeToggleEmail?: unknown } | null)?.storeToggleEmail ?? '').trim()
+    let to = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(custom) ? custom : undefined
+    if (!to) {
+      const { data: { user } } = await supa.auth.admin.getUserById(store.owner_id)
+      to = user?.email ?? undefined
+    }
     if (!to) return
 
     const state = closed ? 'cerrada' : 'abierta'

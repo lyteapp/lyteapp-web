@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { storeOpenState, type CloseSettings, type OperatingHours } from '../lib/storeHours'
 
-type Settings = CloseSettings & { storeClosedBy?: string; storeClosedAt?: string }
+type Settings = CloseSettings & { storeClosedBy?: string; storeClosedAt?: string; storeToggleEmail?: string }
 
 const when = (iso: string) => new Date(iso).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
@@ -14,6 +14,8 @@ export default function StoreOpenControl({ storeId, compact = false }: { storeId
   const [cs, setCs] = useState<Settings>({})
   const [hours, setHours] = useState<OperatingHours | null>(null)
   const [message, setMessage] = useState('')
+  const [notifyEmail, setNotifyEmail] = useState('')
+  const [accountEmail, setAccountEmail] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -23,8 +25,9 @@ export default function StoreOpenControl({ storeId, compact = false }: { storeId
     supabase.from('stores').select('checkout_settings, operating_hours').eq('id', storeId).maybeSingle().then(({ data }) => {
       if (!alive || !data) return
       const s = (data.checkout_settings ?? {}) as Settings
-      setCs(s); setMessage(s.closedMessage ?? ''); setHours(data.operating_hours as OperatingHours | null); setLoaded(true)
+      setCs(s); setMessage(s.closedMessage ?? ''); setNotifyEmail(s.storeToggleEmail ?? ''); setHours(data.operating_hours as OperatingHours | null); setLoaded(true)
     })
+    supabase.auth.getUser().then(({ data }) => { if (alive) setAccountEmail(data.user?.email ?? '') })
     return () => { alive = false }
   }, [storeId])
 
@@ -98,6 +101,26 @@ export default function StoreOpenControl({ storeId, compact = false }: { storeId
               onBlur={() => { if (message.trim() !== (cs.closedMessage ?? '')) save({ closedMessage: message.trim() }) }}
               style={{ width: '100%', boxSizing: 'border-box', border: '1.5px solid #E2E8F0', borderRadius: 8, padding: '9px 12px', fontSize: 13, outline: 'none', fontFamily: 'inherit', background: '#F8FAFC' }}
             />
+          </div>
+
+          <div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: '#94A3B8', letterSpacing: '0.05em', marginBottom: 5 }}>CORREO QUE RECIBE EL AVISO AL ABRIR O CERRAR</div>
+            <input
+              type="email"
+              value={notifyEmail}
+              placeholder={accountEmail || 'correo@ejemplo.com'}
+              onChange={e => setNotifyEmail(e.target.value)}
+              onBlur={() => {
+                const v = notifyEmail.trim()
+                if (v === (cs.storeToggleEmail ?? '')) return
+                if (v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { setError('Escribe un correo válido'); return }
+                save({ storeToggleEmail: v })
+              }}
+              style={{ width: '100%', boxSizing: 'border-box', border: '1.5px solid #E2E8F0', borderRadius: 8, padding: '9px 12px', fontSize: 13, outline: 'none', fontFamily: 'inherit', background: '#F8FAFC' }}
+            />
+            <div style={{ fontSize: 12, color: '#64748B', marginTop: 4 }}>
+              Cada vez que la tienda se abre o se cierra a mano, llega un correo a <b style={{ color: '#0F172A' }}>{cs.storeToggleEmail || accountEmail || 'el correo de tu cuenta'}</b>.{!cs.storeToggleEmail && ' Si quieres otro, escríbelo arriba.'}
+            </div>
           </div>
 
           <button

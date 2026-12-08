@@ -791,3 +791,32 @@
 .pd-pin-key.ok { background: #15803D; font-size: 20px; }
 .pd-pin-key.ok:disabled { opacity: .4; cursor: default; }
 .pd-pin-cancel { margin-top: 4px; border: 0; background: none; color: rgba(255,255,255,0.55); font: inherit; font-size: 14px; font-weight: 700; padding: 10px; cursor: pointer; }
+
+/* ── EDIT AN ORDER'S ITEMS (an ingredient changed after it was placed) ── */
+.pd-mod-tag { display: inline-block; margin-top: 3px; padding: 2px 8px; border-radius: 100px; background: #FEF3C7; color: #92400E; font-size: 10px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }
+.pd-comanda-mod { margin-left: 6px; padding: 3px 9px; border-radius: 100px; background: #F59E0B; color: #fff; font-size: 11px; font-weight: 900; letter-spacing: 0.05em; }
+.pd-edit-note { margin: -6px 0 12px; font-size: 12px; color: #92400E; }
+.pd-edit-modal { max-width: 620px; max-height: calc(100vh - 40px); gap: 14px; }
+.pd-edit-body { overflow-y: auto; display: flex; flex-direction: column; gap: 12px; margin: 0 -8px; padding: 0 8px; min-height: 0; }
+.pd-edit-item { border: 1px solid rgba(15,23,42,0.1); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.pd-edit-item-head { display: flex; align-items: baseline; gap: 8px; }
+.pd-edit-qty { font-weight: 800; color: #475569; }
+.pd-edit-name { flex: 1; min-width: 0; font-weight: 700; color: #0F172A; }
+.pd-edit-price { font-weight: 800; color: #0F172A; }
+.pd-edit-label { font-size: 11px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #94A3B8; margin-bottom: 6px; }
+.pd-edit-label span { font-weight: 600; text-transform: none; letter-spacing: 0; }
+.pd-edit-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pd-edit-chip { padding: 7px 12px; border-radius: 100px; border: 1.5px solid #E2E8F0; background: #fff; color: #0F172A; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.pd-edit-chip.on { border-color: #16A34A; background: #DCFCE7; color: #166534; }
+.pd-edit-input { width: 100%; box-sizing: border-box; border: 1.5px solid #E2E8F0; border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 13px; background: #F8FAFC; }
+.pd-edit-hint { font-size: 13px; color: #64748B; }
+.pd-edit-warn { font-size: 12.5px; color: #92400E; background: #FEF3C7; border-radius: 8px; padding: 8px 10px; }
+.pd-edit-error { font-size: 12.5px; color: #B91C1C; background: #FEE2E2; border-radius: 8px; padding: 8px 10px; }
+.pd-edit-foot { display: flex; flex-direction: column; gap: 10px; }
+.pd-edit-total { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; color: #475569; }
+.pd-edit-total b { font-size: 18px; color: #0F172A; }
+.pd-edit-total s { color: #94A3B8; margin-right: 6px; }
+.pd-edit-total em { margin-left: 8px; font-style: normal; font-weight: 800; font-size: 13px; }
+.pd-edit-total em.up { color: #B45309; }
+.pd-edit-total em.down { color: #166534; }
+.pd-edit-actions { display: flex; justify-content: flex-end; gap: 8px; }

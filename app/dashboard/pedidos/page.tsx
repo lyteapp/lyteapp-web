@@ -9,6 +9,7 @@ import type { TranslationKey } from '../../lib/i18n'
 import './pedidos.css'
 import LyteLeafLoader from '../../components/LyteLeafLoader'
 import CajaPinPad from './CajaPinPad'
+import EditOrderItems from './EditOrderItems'
 
 type OrderStatus = 'pending' | 'confirmed' | 'processing' | 'ready' | 'delivered' | 'cancelled'
 
@@ -17,6 +18,7 @@ type OrderStatus = 'pending' | 'confirmed' | 'processing' | 'ready' | 'delivered
 
 interface OrderItem {
   id: string
+  product_id?: string | null
   product_name: string
   product_price: number
   quantity: number
@@ -73,6 +75,11 @@ interface Order {
   payment_verified_by?: string | null
   /** paid in person (cash / point of sale), see waitingPayment */
   cash_call_at?: string | null
+  /** payment recorded in Caja, money owed (CXC) and who last edited the items: an edit that moves the total is not allowed once paid */
+  payment_split?: unknown
+  cxc_amount?: number | null
+  items_modified_by?: string | null
+  items_modified_at?: string | null
   items?: OrderItem[]
   delivery_info?: { zone_name: string | null; zone_color: string | null; driver_name: string | null } | null
 }
@@ -87,6 +94,7 @@ interface DisplayOrder {
   service_type?: string | null
   payment_status?: string | null
   cash_call_at?: string | null
+  items_modified_at?: string | null
   customer_name: string
   customer_phone: string
   customer_notes: string | null
@@ -185,6 +193,9 @@ export default function PedidosPage() {
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo,   setDateTo]   = useState('')
   const [expanded, setExpanded] = useState<string | null>(null)
+  // the order whose items are being edited (an ingredient changed after it was placed)
+  const [editing, setEditing] = useState<Order | null>(null)
+  const itemsModAt = useRef(new Map<string, string>())
   const [updating, setUpdating] = useState<string | null>(null)
   const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set())
   const [displayMode, setDisplayMode] = useState(false)
@@ -317,6 +328,14 @@ export default function PedidosPage() {
     return () => clearInterval(id)
   }, [displayMode])
 
+  // Reads an order's items again (after they were edited) for the kitchen display and the open card
+  const refreshOrderItems = useCallback(async (orderId: string) => {
+    const { data } = await supabase.from('order_items').select('*').eq('order_id', orderId)
+    if (!data) return
+    setDisplayOrders(prev => prev.map(o => o.id === orderId ? { ...o, order_items: data as DisplayOrder['order_items'] } : o))
+    setOrders(prev => prev.map(o => o.id === orderId && o.items !== undefined ? { ...o, items: data as OrderItem[] } : o))
+  }, [])
+
   useEffect(() => {
     const ch = supabase.channel('kitchen-updates')
     ch.subscribe()
@@ -356,20 +375,25 @@ export default function PedidosPage() {
         (payload) => {
           const updated = payload.new as Order
           setOrders(prev =>
-            prev.map(o => o.id === updated.id ? { ...o, status: updated.status, locker_number: updated.locker_number, payment_status: updated.payment_status, payment_verified_by: updated.payment_verified_by } : o)
+            prev.map(o => o.id === updated.id ? { ...o, status: updated.status, total: updated.total ?? o.total, locker_number: updated.locker_number, payment_status: updated.payment_status, payment_verified_by: updated.payment_verified_by, items_modified_by: updated.items_modified_by, items_modified_at: updated.items_modified_at } : o)
           )
+          // the items were edited (here or on another screen): the kitchen and the open card show the new ones
+          if (updated.items_modified_at && itemsModAt.current.get(updated.id) !== updated.items_modified_at) {
+            itemsModAt.current.set(updated.id, updated.items_modified_at)
+            refreshOrderItems(updated.id)
+          }
           if (['delivered', 'cancelled', 'completed'].includes(updated.status)) {
             setDisplayOrders(prev => prev.filter(o => o.id !== updated.id))
           } else {
             setDisplayOrders(prev =>
-              prev.map(o => o.id === updated.id ? { ...o, status: updated.status, locker_number: updated.locker_number, payment_status: updated.payment_status } : o)
+              prev.map(o => o.id === updated.id ? { ...o, status: updated.status, total: updated.total ?? o.total, items_modified_at: updated.items_modified_at, locker_number: updated.locker_number, payment_status: updated.payment_status } : o)
             )
           }
         }
       )
       .subscribe()
     return () => { supabase.removeChannel(channel) }
-  }, [storeId])
+  }, [storeId, refreshOrderItems])
 
   async function loadItems(orderId: string) {
     const [{ data: items }, { data: del }] = await Promise.all([
@@ -513,7 +537,7 @@ export default function PedidosPage() {
     const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0)
     const { data } = await supabase
       .from('orders')
-      .select('id, order_number, locker_number, created_at, ready_at, delivery_type, service_type, payment_status, cash_call_at, customer_name, customer_phone, customer_notes, payment_method, total, status, order_items(product_name, quantity, subtotal, selected_options)')
+      .select('id, order_number, locker_number, created_at, ready_at, delivery_type, service_type, payment_status, cash_call_at, customer_name, customer_phone, items_modified_at, customer_notes, payment_method, total, status, order_items(product_name, quantity, subtotal, selected_options)')
       .eq('store_id', storeId)
       .not('status', 'in', '(delivered,cancelled,completed)')
       .gte('created_at', todayStart.toISOString())
@@ -785,6 +809,7 @@ export default function PedidosPage() {
                     <span className="pd-comanda-badge">
                       {DISPLAY_STATUS[order.status] ?? order.status}{order.locker_number != null ? ` · Casillero ${order.locker_number}` : ''}
                     </span>
+                    {order.items_modified_at && <span className="pd-comanda-mod">MODIFICADO</span>}
                   </div>
                   <div className="pd-comanda-customer">
                     <ServiceTag type={order.service_type} big />
@@ -960,6 +985,7 @@ export default function PedidosPage() {
                     <ServiceTag type={order.service_type} />
                     <div className="pd-customer-name">{order.customer_name}</div>
                     <div className="pd-customer-phone">{order.customer_phone}</div>
+                    {order.items_modified_at && <span className="pd-mod-tag">Modificado</span>}
                   </div>
                   <div className="pd-total">{fmt(order.total)}</div>
                   <div className={`pd-status ${order.status}`}>
@@ -991,6 +1017,9 @@ export default function PedidosPage() {
                             </div>
                           ))}
                         </div>
+                        {order.items_modified_at && (
+                          <div className="pd-edit-note">Pedido modificado por {order.items_modified_by ?? 'Administrador'} · {timeAgo(order.items_modified_at)}</div>
+                        )}
 
                         <div className="pd-meta">
                           {order.payment_method && (
@@ -1061,6 +1090,11 @@ export default function PedidosPage() {
                               {t('orders.action.cancel')}
                             </button>
                           )}
+                          {order.status !== 'cancelled' && order.status !== 'delivered' && (order.items?.length ?? 0) > 0 && (
+                            <button className="pd-action-btn" disabled={isBusy} onClick={() => setEditing(order)}>
+                              Editar pedido
+                            </button>
+                          )}
                           <button
                             className="pd-action-btn wa"
                             onClick={() => {
@@ -1091,6 +1125,28 @@ export default function PedidosPage() {
             )
           })}
         </div>
+      )}
+
+      {editing?.items && (
+        <EditOrderItems
+          order={{
+            id: editing.id, order_number: editing.order_number, total: Number(editing.total), items: editing.items,
+            paid: !!editing.payment_verified_by || editing.payment_status === 'approved' || !!editing.payment_split || editing.cxc_amount != null,
+          }}
+          onClose={() => setEditing(null)}
+          onSaved={r => {
+            const id = editing.id
+            const at = new Date().toISOString()
+            itemsModAt.current.set(id, at)
+            setOrders(prev => prev.map(o => o.id === id ? {
+              ...o, total: r.total, items_modified_by: 'Administrador', items_modified_at: at,
+              items: o.items?.map(it => { const c = r.items.find(x => x.id === it.id); return c ? { ...it, selected_options: c.selected_options, subtotal: c.subtotal } : it }),
+            } : o))
+            setDisplayOrders(prev => prev.map(o => o.id === id ? { ...o, total: r.total, items_modified_at: at } : o))
+            refreshOrderItems(id)
+            setEditing(null)
+          }}
+        />
       )}
 
       {showTimerSettings && createPortal(

@@ -573,6 +573,12 @@ video.sf-banner-img { object-fit: cover; }
 .sf-co-name { font-size: 13px; font-weight: 600; color: #0F172A; }
 .sf-co-price { font-size: 13px; font-weight: 700; color: var(--sf-price-color, #7C3AED); margin-top: 2px; }
 .sf-co-cal { font-size: 11px; font-weight: 600; color: #94A3B8; margin-top: 1px; }
+.sf-co-edit {
+  margin-top: 6px; padding: 5px 12px; border-radius: 100px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+  background: transparent; color: var(--sf-checkout-accent-color, var(--sf-accent-color, #7C3AED));
+  border: 1.5px solid color-mix(in srgb, var(--sf-checkout-accent-color, var(--sf-accent-color, #7C3AED)) 45%, transparent);
+}
+.sf-co-phone .sf-co-edit, .sf-kiosk .sf-co-edit { padding: 8px 16px; font-size: 14px; }
 .sf-co-total {
   display: flex; justify-content: space-between; align-items: center;
   padding-top: 14px; margin-top: 6px; border-top: 2px solid #F1F5F9;

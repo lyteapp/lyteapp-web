@@ -1671,6 +1671,8 @@ export default function StoreShell({ store, products, categories = [], initialBc
   const [modalAdditionals, setModalAdditionals] = useState<Set<number>>(new Set())
   const [modalNotes, setModalNotes]           = useState('')
   const [modalQty, setModalQty]               = useState(1)
+  // the cart line being edited from the checkout (the modal then saves over it instead of adding)
+  const [editingKey, setEditingKey]           = useState<string | null>(null)
   const [modalStep, setModalStep]             = useState(0)
 
   // Live nutrition totals + a slow "loading in" animation whenever they change
@@ -3327,7 +3329,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
                 <button onClick={() => setModalQty(q => q + 1)}>+</button>
               </div>
               <button className="sf-modal-confirm" onClick={confirmModal} disabled={!modalVariablesOk}>
-                Agregar · {currencySymbol}{((modalProduct.price + modalExtraPrice) * modalQty).toFixed(2)}
+                {editingKey ? 'Guardar cambios' : 'Agregar'} · {currencySymbol}{((modalProduct.price + modalExtraPrice) * modalQty).toFixed(2)}
               </button>
             </div>
           )}
@@ -3362,6 +3364,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
   }
   function openProductModal(p: Product) {
     setModalProduct(p)
+    setEditingKey(null)
     setModalVars({})
     let initialColor: string | undefined
     if (p.options?.colorVariants?.length) {
@@ -3372,6 +3375,27 @@ export default function StoreShell({ store, products, categories = [], initialBc
     setModalNotes('')
     setModalQty(1)
     setModalStep(0)
+  }
+
+  function itemEditable(item: CartItem): boolean {
+    const o = products.find(p => p.id === item.productId)?.options ?? item.options
+    return !!item.productId && !!o && (
+      (o.variables ?? []).some(g => g.choices.length > 0) || !!o.colors?.length || !!o.colorVariants?.length || !!o.additionals?.length || !!o.allowNotes
+    )
+  }
+  function openEditItem(item: CartItem) {
+    const p = products.find(x => x.id === item.productId)
+    const prod: Product = p ?? { id: item.productId ?? '', name: item.name, description: null, price: item.price, image_url: item.image_url, options: item.options }
+    const so = item.selectedOptions
+    setModalProduct(prod)
+    setEditingKey(item.id)
+    setModalVars(Object.fromEntries(Object.entries(so?.variables ?? {}).map(([k, v]) => [k, variableValues(v)])))
+    setModalColor(so?.color ?? (prod.options?.colorVariants?.length ? prod.options.colorVariants[0]?.label : undefined))
+    const adds = prod.options?.additionals ?? []
+    setModalAdditionals(new Set(adds.flatMap((a, i) => (so?.additionals ?? []).some(x => x.name === a.name) ? [i] : [])))
+    setModalNotes(so?.notes ?? '')
+    setModalQty(item.quantity)
+    setModalStep(999) // every option on one screen, not the step-by-step wizard
   }
 
   function confirmModal() {
@@ -3385,6 +3409,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
     const newKey = buildCartKey(modalProduct.id, modalColor, Object.keys(modalVarsClean).length ? modalVarsClean : undefined)
     setCart(prev => {
       const next = { ...prev }
+      if (editingKey) delete next[editingKey]
       const baseQty = next[newKey]?.quantity ?? 0
       next[newKey] = {
         id: newKey, productId: modalProduct.id, name: modalProduct.name,
@@ -3400,6 +3425,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
       }
       return next
     })
+    setEditingKey(null)
     setModalProduct(null)
   }
 
@@ -5007,6 +5033,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
                   </div>
                 )}
                 <div className="sf-co-price">{currencySymbol}{((item.price + item.extraPrice) * item.quantity).toFixed(2)}</div>
+                {itemEditable(item) && <button type="button" className="sf-co-edit" onClick={() => openEditItem(item)}>Editar</button>}
                 {cal !== null && <div className="sf-co-cal">{Math.round(cal)} kcal</div>}
               </div>
               <div className="sf-qty">

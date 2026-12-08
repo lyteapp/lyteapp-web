@@ -3621,8 +3621,16 @@ html.sf-kiosk-lock, html.sf-kiosk-lock body { overflow: hidden; height: 100%; }
 /* the whole amount, at the step where it is paid */
 .sf-co-paysum {
   display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; padding: 12px 14px; border-radius: 14px;
-  background: var(--sf-card-bg, #FFFFFF); border: 1.5px solid rgba(15,23,42,0.08); font-size: 14px;
+  background: var(--sf-card-bg, #FFFFFF); color: var(--sf-text-color, #0F172A);
+  border: 1.5px solid rgba(15,23,42,0.08); font-size: 14px;
 }
 .sf-co-paysum > div { display: flex; justify-content: space-between; gap: 12px; }
-.sf-co-paysum .total { padding-top: 8px; border-top: 1px dashed rgba(15,23,42,0.15); font-size: 18px; font-weight: 800; }
-.sf-co-paysum .bs { color: #64748B; font-size: 13px; }
+.sf-co-paysum .total { padding-top: 8px; border-top: 1px dashed color-mix(in srgb, currentColor 30%, transparent); font-size: 18px; font-weight: 800; }
+.sf-co-paysum .bs { color: color-mix(in srgb, var(--sf-text-color, #0F172A) 70%, transparent); font-size: 13px; }
+/* WhatsApp contact in the step header, away from the Siguiente button */
+.sf-co-stepper-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sf-co-wa {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 100px;
+  background: #25D366; color: white; font-size: 13px; font-weight: 700; text-decoration: none;
+}
+.sf-locconf-fee { margin-top: 10px; font-size: 15px; text-align: center; }

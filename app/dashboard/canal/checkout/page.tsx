@@ -85,6 +85,8 @@ interface CheckoutSettings {
   showLocationLink: boolean
   // Link of the payment proof in the WhatsApp order message
   showProofLink: boolean
+  // Checkout one step at a time on a phone too (delivery and location come before the payment)
+  stepCheckout: boolean
   // Title line of the WhatsApp order message, e.g. "*Comanda #12*".
   orderTitle: string
   // Empty = matches the store's general accent color automatically.
@@ -106,6 +108,7 @@ const DEFAULTS: CheckoutSettings = {
   showBcvInSummary: true,
   showLocationLink: false,
   showProofLink: true,
+  stepCheckout: false,
   orderTitle: 'Comanda',
   suggestions: { enabled: false, title: '', categoryIds: [] },
 }
@@ -552,6 +555,13 @@ export default function CheckoutPage() {
                     <div className="cn-toggle-hint">Incluye el link de la foto del comprobante en el mensaje del pedido. Si lo apagas, el comprobante igual se guarda y lo ves en Caja y Pedidos</div>
                   </div>
                   <Toggle checked={settings.showProofLink} onChange={v => setSetting('showProofLink', v)} />
+                </div>
+                <div className="cn-toggle-row">
+                  <div className="cn-toggle-info">
+                    <div className="cn-toggle-label">Checkout por pasos en el teléfono</div>
+                    <div className="cn-toggle-hint">El cliente avanza paso a paso: pedido, entrega y ubicación, sus datos y por último el pago. Así paga ya con el envío sumado. En prueba: apaga esto para volver al checkout de una sola página</div>
+                  </div>
+                  <Toggle checked={settings.stepCheckout} onChange={v => setSetting('stepCheckout', v)} />
                 </div>
               </div>
             </div>

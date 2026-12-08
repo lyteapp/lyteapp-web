@@ -3611,3 +3611,18 @@ html.sf-kiosk-lock, html.sf-kiosk-lock body { overflow: hidden; height: 100%; }
   .sf-locconf-warn { font-size: 17px; }
   .sf-locconf-actions button { padding: 20px 12px; font-size: 19px; }
 }
+
+/* Checkout one step at a time on a phone (Checkout por pasos): same flow as the kiosk, phone-sized */
+.sf-checkout-wrap.sf-co-steps.sf-co-phone { padding-left: 16px; padding-right: 16px; }
+.sf-co-phone > .sf-co-stepper { margin-top: 0; text-align: left; padding-top: 12px; }
+.sf-co-phone .sf-co-stepper-title { margin-left: 0; margin-right: 0; font-size: 24px; }
+.sf-co-phone .sf-co-stepper-bar { max-width: none; margin: 0; }
+.sf-co-phone .sf-co-step-back, .sf-co-phone .sf-co-step-next { padding: 14px 18px; font-size: 16px; border-radius: 14px; }
+/* the whole amount, at the step where it is paid */
+.sf-co-paysum {
+  display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; padding: 12px 14px; border-radius: 14px;
+  background: var(--sf-card-bg, #FFFFFF); border: 1.5px solid rgba(15,23,42,0.08); font-size: 14px;
+}
+.sf-co-paysum > div { display: flex; justify-content: space-between; gap: 12px; }
+.sf-co-paysum .total { padding-top: 8px; border-top: 1px dashed rgba(15,23,42,0.15); font-size: 18px; font-weight: 800; }
+.sf-co-paysum .bs { color: #64748B; font-size: 13px; }

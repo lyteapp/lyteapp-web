@@ -760,6 +760,8 @@ type Store = {
     orderTitle?: string
     // Set from app/dashboard/configuracion, not this file's own settings page.
     showTrackBtn?: boolean
+    // Checkout one step at a time (cart, delivery & location, details, payment) also on a phone
+    stepCheckout?: boolean
     // Falls back to the store's general accent (cfg.accentColor) via CSS
     // when unset — see --sf-checkout-accent-color in pageStyle.
     accentColor?: string
@@ -4844,7 +4846,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
     || (deliveryType === 'delivery' && cs.showLocationBox !== false)
     || (deliveryType === 'pickup' && serviceType !== 'dine_in' && pickupLocations.length > 0)
     || deliveryType === 'national'
-  const coSteps: CoStep[] | null = kioskActive
+  const coSteps: CoStep[] | null = kioskActive || cs.stepCheckout === true
     ? ['cart', ...(askServiceType ? ['service' as const] : []), ...(needsDeliveryStep ? ['delivery' as const] : []), 'info', 'pay']
     : null
   const coCur: CoStep | null = coSteps ? (coSteps.includes(coStep) ? coStep : coSteps[0]) : null
@@ -4946,7 +4948,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
         </div>
       </nav>
 
-      <div className={`sf-checkout-wrap${coSteps ? ' sf-co-steps' : ''}`} data-cur={coCur ?? undefined}>
+      <div className={`sf-checkout-wrap${coSteps ? ' sf-co-steps' : ''}${coSteps && !kioskActive ? ' sf-co-phone' : ''}`} data-cur={coCur ?? undefined}>
         {coSteps && coCur && (
           <div className="sf-co-stepper">
             <div className="sf-co-stepper-count">Paso {coIdx + 1} de {coSteps.length}</div>
@@ -5495,6 +5497,15 @@ export default function StoreShell({ store, products, categories = [], initialBc
 
         <div className="sf-co-section" data-co-step="pay">
           <h3 className="sf-co-section-title">{t('store.paymentMethod')}{requirePaymentMethod && <span className="sf-required"> *</span>}</h3>
+          {coSteps && (
+            // one step at a time: by the time of paying, the location is set, so this is the whole amount
+            <div className="sf-co-paysum">
+              <div><span>Productos</span><span>{currencySymbol}{cartTotal.toFixed(2)}</span></div>
+              {deliveryFeeAmt > 0 && <div><span>Envío{matchedZone ? ` · ${matchedZone.name}` : ''}</span><span>{currencySymbol}{deliveryFeeAmt.toFixed(2)}</span></div>}
+              <div className="total"><span>Total a pagar</span><span>{currencySymbol}{orderTotal.toFixed(2)}</span></div>
+              {vesAmount && <div className="bs"><span>Total en Bs</span><span>Bs {vesAmount.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>}
+            </div>
+          )}
           {enabledMethods.length > 0 ? (
             <div className="sf-payment-list">
               {enabledMethods.map(m => {

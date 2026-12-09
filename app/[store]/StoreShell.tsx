@@ -6565,8 +6565,8 @@ export default function StoreShell({ store, products, categories = [], initialBc
       '--sf-kiosk-price': kTheme?.priceColor || cfg.priceColor || 'var(--sf-accent-color, #7C3AED)',
     } as React.CSSProperties
     const kioskDark = kTheme?.pageBg ? isDarkHex(kTheme.pageBg) : pageBgDark
-    // pinned: the same color on every category's symbol, whichever category is open
-    const pngTint = kioskCfg?.tintPng ? (kioskCfg.categoryTheme?.accentColor || cfg.accentColor || '#7C3AED') : ''
+    // only while the themed category is the open one; the other categories show the symbols as uploaded
+    const pngTint = kioskCfg?.tintPng && kTheme ? (kTheme.accentColor || cfg.accentColor || '#7C3AED') : ''
     const kioskDockNut = !!modalProduct && modalNutritionEnabled && !!modalNutritionDisplay
     const tileImg = (g: { key: string; items: Product[] }) =>
       kImages[g.key] || g.items.map(p => p.image_url).find(u => u && !isVideoUrl(u)) || null

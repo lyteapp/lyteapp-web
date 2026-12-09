@@ -313,7 +313,7 @@ export default function KioskPage() {
                     <div className="cn-toggle-row" style={{ marginTop: 10 }}>
                       <div className="cn-toggle-info">
                         <div className="cn-toggle-label">Pintar los símbolos PNG con el acento</div>
-                        <div className="cn-toggle-hint">Todas las imágenes PNG sin fondo de las categorías se pintan de un solo color, el acento de esta categoría{theme.accentColor ? '' : ' (por ahora el de la tienda)'}. Va bien con símbolos de un solo color; las fotos no se tocan.</div>
+                        <div className="cn-toggle-hint">Mientras esta categoría está abierta, todas las imágenes PNG sin fondo de las categorías se pintan de un solo color, su acento{theme.accentColor ? '' : ' (por ahora el de la tienda)'}. En las otras categorías se ven como las subiste. Va bien con símbolos de un solo color; las fotos no se tocan.</div>
                       </div>
                       <Toggle checked={config.tintPng} onChange={v => setConfig(c => ({ ...c, tintPng: v }))} />
                     </div>

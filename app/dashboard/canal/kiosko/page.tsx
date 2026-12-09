@@ -18,11 +18,11 @@ import '../canal.css'
 // slideCategories: category ids whose products slide sideways, photos whole
 type CategoryTheme = { categoryId: string; pageBg?: string; cardBg?: string; accentColor?: string; textColor?: string; priceColor?: string }
 type ThemeKey = Exclude<keyof CategoryTheme, 'categoryId'>
-type KioskConfig = { enabled: boolean; categoryImages: Record<string, string>; floatingImages: Record<string, boolean>; catSize: number; slideCategories: Record<string, boolean>; categoryTheme: CategoryTheme | null }
+type KioskConfig = { enabled: boolean; categoryImages: Record<string, string>; floatingImages: Record<string, boolean>; catSize: number; slideCategories: Record<string, boolean>; categoryTheme: CategoryTheme | null; tintPng: boolean }
 const CAT_SIZE: [number, number] = [60, 170]
 type Category = { id: string; name: string }
 
-const DEFAULTS: KioskConfig = { enabled: false, categoryImages: {}, floatingImages: {}, catSize: 100, slideCategories: {}, categoryTheme: null }
+const DEFAULTS: KioskConfig = { enabled: false, categoryImages: {}, floatingImages: {}, catSize: 100, slideCategories: {}, categoryTheme: null, tintPng: false }
 
 // the colors a category shows when it has none of its own: the store's
 const THEME_FIELDS: { key: ThemeKey; label: string; hint: string; baseKey: string; fallback: string }[] = [
@@ -101,6 +101,7 @@ export default function KioskPage() {
           enabled: !!k.enabled, categoryImages: { ...(k.categoryImages ?? {}) }, floatingImages: { ...(k.floatingImages ?? {}) },
           slideCategories: { ...(k.slideCategories ?? {}) },
           categoryTheme: k.categoryTheme?.categoryId ? { ...k.categoryTheme } : null,
+          tintPng: !!k.tintPng,
           catSize: typeof k.catSize === 'number' ? Math.min(CAT_SIZE[1], Math.max(CAT_SIZE[0], k.catSize)) : 100,
         }
         setConfig(loaded)
@@ -309,6 +310,13 @@ export default function KioskPage() {
                         </div>
                       )
                     })}
+                    <div className="cn-toggle-row" style={{ marginTop: 10 }}>
+                      <div className="cn-toggle-info">
+                        <div className="cn-toggle-label">Pintar los símbolos PNG con el acento</div>
+                        <div className="cn-toggle-hint">Todas las imágenes PNG sin fondo de las categorías se pintan de un solo color, el acento de esta categoría{theme.accentColor ? '' : ' (por ahora el de la tienda)'}. Va bien con símbolos de un solo color; las fotos no se tocan.</div>
+                      </div>
+                      <Toggle checked={config.tintPng} onChange={v => setConfig(c => ({ ...c, tintPng: v }))} />
+                    </div>
                     <div className="cn-toggle-hint" style={{ marginTop: 8 }}>
                       La vista previa abre esa categoría y se actualiza mientras cambias los colores. Si cambias el fondo, revisa también la letra y las tarjetas para que se lean.
                     </div>

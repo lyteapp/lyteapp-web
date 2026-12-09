@@ -2835,6 +2835,14 @@ video.sf-banner-img { object-fit: cover; }
   transition: scale 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 .sf-kiosk-cat.on .sf-kiosk-cat-img.float img { scale: 1.08; }
+/* a cut-out painted in one color: its shape is the mask */
+.sf-kiosk-cat-tint {
+  position: absolute; inset: 0; z-index: 1; display: block;
+  -webkit-mask-size: contain; mask-size: contain; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-position: center; mask-position: center;
+  transition: scale 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.sf-kiosk-cat.on .sf-kiosk-cat-tint { scale: 1.08; }
 
 .sf-kiosk-cat-name {
   max-width: 100%; font-size: 15px; font-weight: 700; text-align: center; line-height: 1.2; overflow-wrap: break-word; text-wrap: balance;

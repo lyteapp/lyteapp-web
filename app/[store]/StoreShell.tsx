@@ -614,6 +614,8 @@ type KioskConfig = {
   /** One category shown with its own colors (page, cards, accent, text, price);
    *  anything unset keeps the store's color */
   categoryTheme?: { categoryId: string; pageBg?: string; cardBg?: string; accentColor?: string; textColor?: string; priceColor?: string } | null
+  /** Every cut-out (PNG) category symbol is painted in the themed category's accent color */
+  tintPng?: boolean
 }
 
 type TemplateConfig = {
@@ -6563,6 +6565,8 @@ export default function StoreShell({ store, products, categories = [], initialBc
       '--sf-kiosk-price': kTheme?.priceColor || cfg.priceColor || 'var(--sf-accent-color, #7C3AED)',
     } as React.CSSProperties
     const kioskDark = kTheme?.pageBg ? isDarkHex(kTheme.pageBg) : pageBgDark
+    // pinned: the same color on every category's symbol, whichever category is open
+    const pngTint = kioskCfg?.tintPng ? (kioskCfg.categoryTheme?.accentColor || cfg.accentColor || '#7C3AED') : ''
     const kioskDockNut = !!modalProduct && modalNutritionEnabled && !!modalNutritionDisplay
     const tileImg = (g: { key: string; items: Product[] }) =>
       kImages[g.key] || g.items.map(p => p.image_url).find(u => u && !isVideoUrl(u)) || null
@@ -6751,7 +6755,12 @@ export default function StoreShell({ store, products, categories = [], initialBc
                     <span className={`sf-kiosk-cat-img${floats ? ' float' : ''}`}>
                       {img
                         // bigger symbols (Modo kiosko → size) get a sharper copy
-                        ? <img src={resizedImg(img, (kioskCfg?.catSize ?? 100) > 110 ? 480 : 320)} alt="" />
+                        ? floats && pngTint
+                          ? (() => {
+                              const src = resizedImg(img, (kioskCfg?.catSize ?? 100) > 110 ? 480 : 320)
+                              return <span className="sf-kiosk-cat-tint" style={{ background: pngTint, WebkitMaskImage: `url("${src}")`, maskImage: `url("${src}")` }} />
+                            })()
+                          : <img src={resizedImg(img, (kioskCfg?.catSize ?? 100) > 110 ? 480 : 320)} alt="" />
                         : <span className="sf-kiosk-ph">{g.name.trim().charAt(0).toUpperCase()}</span>}
                     </span>
                     <span className="sf-kiosk-cat-name">{g.name}</span>

@@ -1450,7 +1450,9 @@ export default function StoreShell({ store, products, categories = [], initialBc
   useEffect(() => {
     if (!isDashboardPreview) return
     const onMsg = (e: MessageEvent) => {
-      if (e.origin !== window.location.origin || e.data?.type !== 'lyte-kiosk-draft') return
+      if (e.origin !== window.location.origin) return
+      if (e.data?.type === 'lyte-kiosk-cat' && typeof e.data.categoryId === 'string') { setKioskCatId(e.data.categoryId); return }
+      if (e.data?.type !== 'lyte-kiosk-draft') return
       setKioskDraft((e.data.kiosk as KioskConfig | null) ?? null)
     }
     window.addEventListener('message', onMsg)

@@ -127,13 +127,20 @@ export default function KioskPage() {
       { type: 'lyte-kiosk-draft', kiosk: { ...config, enabled: true } }, window.location.origin)
   }, [config])
   useEffect(() => { sendDraft() }, [sendDraft])
+  // the preview opens the category whose colors are being edited
+  const themeCatId = config.categoryTheme?.categoryId
+  const sendCat = useCallback(() => {
+    if (!themeCatId) return
+    iframeRef.current?.contentWindow?.postMessage({ type: 'lyte-kiosk-cat', categoryId: themeCatId }, window.location.origin)
+  }, [themeCatId])
+  useEffect(() => { sendCat() }, [sendCat])
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
-      if (e.origin === window.location.origin && e.data?.type === 'lyte-kiosk-ready') sendDraft()
+      if (e.origin === window.location.origin && e.data?.type === 'lyte-kiosk-ready') { sendDraft(); sendCat() }
     }
     window.addEventListener('message', onMsg)
     return () => window.removeEventListener('message', onMsg)
-  }, [sendDraft])
+  }, [sendDraft, sendCat])
 
   async function save() {
     if (!storeId) return
@@ -228,7 +235,7 @@ export default function KioskPage() {
                   src={`/${slug}?preview=1&kiosko=1&_r=${reloadKey}`}
                   title="Vista previa del modo kiosko"
                   style={{ width: dev.w, height: dev.h }}
-                  onLoad={sendDraft}
+                  onLoad={() => { sendDraft(); sendCat() }}
                 />
               )}
             </div>
@@ -261,6 +268,55 @@ export default function KioskPage() {
               )}
             </div>
           </div>
+
+          {categories.length > 0 && (
+            <div className="cn-section" data-tour="kiosk-theme">
+              <div className="cn-section-head">
+                <div>
+                  <div className="cn-section-title">Colores de una categoría</div>
+                  <div className="cn-section-sub">Dale a una sola categoría su propio look: cuando el cliente la abre, la pantalla cambia de colores. Lo que no cambies se queda como en el resto de la tienda.</div>
+                </div>
+              </div>
+              <div className="cn-section-body">
+                <div className="cn-label">Categoría</div>
+                <select
+                  className="cn-select"
+                  value={theme?.categoryId ?? ''}
+                  onChange={e => {
+                    const id = e.target.value
+                    setConfig(c => ({ ...c, categoryTheme: id ? { ...(c.categoryTheme ?? {}), categoryId: id } : null }))
+                  }}
+                  aria-label="Categoría con colores propios"
+                >
+                  <option value="">Ninguna (todas iguales)</option>
+                  {categories.map(cat => <option key={cat.id} value={cat.id}>{cat.name}</option>)}
+                </select>
+                {theme && (
+                  <div style={{ marginTop: 12 }}>
+                    {THEME_FIELDS.map(f => {
+                      const own = theme[f.key]
+                      const shown = themeColor(f.key, f.baseKey, f.fallback)
+                      return (
+                        <div key={f.key} className="cn-kiosk-color-row">
+                          <div className="cn-kiosk-color-name">
+                            {f.label}
+                            <div className="cn-toggle-hint">{own ? f.hint : `${f.hint} · como la tienda`}</div>
+                          </div>
+                          <label className="cn-color-custom" style={{ background: shown }} aria-label={`Color de ${f.label}`}>
+                            <input type="color" value={shown} onChange={e => setTheme(f.key, e.target.value)} />
+                          </label>
+                          <button type="button" className="cn-pill-btn" disabled={!own} onClick={() => setTheme(f.key, '')}>Quitar</button>
+                        </div>
+                      )
+                    })}
+                    <div className="cn-toggle-hint" style={{ marginTop: 8 }}>
+                      La vista previa abre esa categoría y se actualiza mientras cambias los colores. Si cambias el fondo, revisa también la letra y las tarjetas para que se lean.
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="cn-section" data-tour="kiosk-cats">
             <div className="cn-section-head">
@@ -343,55 +399,6 @@ export default function KioskPage() {
                     />
                   </div>
                 ))}
-              </div>
-            </div>
-          )}
-
-          {categories.length > 0 && (
-            <div className="cn-section" data-tour="kiosk-theme">
-              <div className="cn-section-head">
-                <div>
-                  <div className="cn-section-title">Colores de una categoría</div>
-                  <div className="cn-section-sub">Dale a una sola categoría su propio look: cuando el cliente la abre, la pantalla cambia de colores. Lo que no cambies se queda como en el resto de la tienda.</div>
-                </div>
-              </div>
-              <div className="cn-section-body">
-                <div className="cn-label">Categoría</div>
-                <select
-                  className="cn-select"
-                  value={theme?.categoryId ?? ''}
-                  onChange={e => {
-                    const id = e.target.value
-                    setConfig(c => ({ ...c, categoryTheme: id ? { ...(c.categoryTheme ?? {}), categoryId: id } : null }))
-                  }}
-                  aria-label="Categoría con colores propios"
-                >
-                  <option value="">Ninguna (todas iguales)</option>
-                  {categories.map(cat => <option key={cat.id} value={cat.id}>{cat.name}</option>)}
-                </select>
-                {theme && (
-                  <div style={{ marginTop: 12 }}>
-                    {THEME_FIELDS.map(f => {
-                      const own = theme[f.key]
-                      const shown = themeColor(f.key, f.baseKey, f.fallback)
-                      return (
-                        <div key={f.key} className="cn-kiosk-color-row">
-                          <div className="cn-kiosk-color-name">
-                            {f.label}
-                            <div className="cn-toggle-hint">{own ? f.hint : `${f.hint} · como la tienda`}</div>
-                          </div>
-                          <label className="cn-color-custom" style={{ background: shown }} aria-label={`Color de ${f.label}`}>
-                            <input type="color" value={shown} onChange={e => setTheme(f.key, e.target.value)} />
-                          </label>
-                          <button type="button" className="cn-pill-btn" disabled={!own} onClick={() => setTheme(f.key, '')}>Quitar</button>
-                        </div>
-                      )
-                    })}
-                    <div className="cn-toggle-hint" style={{ marginTop: 8 }}>
-                      Si cambias el fondo, revisa también la letra y las tarjetas para que se lean. Para verlo en la vista previa, toca esa categoría abajo.
-                    </div>
-                  </div>
-                )}
               </div>
             </div>
           )}

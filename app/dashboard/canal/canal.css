@@ -741,6 +741,9 @@
 }
 .cn-kiosk-cat-thumb.float img { object-fit: contain; padding: 4px; filter: drop-shadow(0 3px 3px rgba(15,23,42,0.25)); }
 .cn-kiosk-cat-info { flex: 1; min-width: 0; }
+.cn-kiosk-color-row { display: flex; align-items: center; gap: 12px; padding: 7px 0; }
+.cn-kiosk-color-row .cn-kiosk-color-name { flex: 1; font-size: 14px; font-weight: 600; color: #0F172A; }
+.cn-kiosk-color-row .cn-color-custom { border-style: solid; border-color: rgba(15,23,42,0.18); }
 .cn-kiosk-cat-name { font-size: 14px; font-weight: 600; color: #0F172A; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cn-kiosk-remove {
   width: 32px; height: 32px; flex-shrink: 0; border-radius: 50%; border: none; cursor: pointer;

@@ -16,11 +16,23 @@ import '../canal.css'
 // (a PNG cut-out) — shown floating, with no box behind it
 // catSize: size of the category buttons' pictures, in % of the normal size
 // slideCategories: category ids whose products slide sideways, photos whole
-type KioskConfig = { enabled: boolean; categoryImages: Record<string, string>; floatingImages: Record<string, boolean>; catSize: number; slideCategories: Record<string, boolean> }
+type CategoryTheme = { categoryId: string; pageBg?: string; cardBg?: string; accentColor?: string; textColor?: string; priceColor?: string }
+type ThemeKey = Exclude<keyof CategoryTheme, 'categoryId'>
+type KioskConfig = { enabled: boolean; categoryImages: Record<string, string>; floatingImages: Record<string, boolean>; catSize: number; slideCategories: Record<string, boolean>; categoryTheme: CategoryTheme | null }
 const CAT_SIZE: [number, number] = [60, 170]
 type Category = { id: string; name: string }
 
-const DEFAULTS: KioskConfig = { enabled: false, categoryImages: {}, floatingImages: {}, catSize: 100, slideCategories: {} }
+const DEFAULTS: KioskConfig = { enabled: false, categoryImages: {}, floatingImages: {}, catSize: 100, slideCategories: {}, categoryTheme: null }
+
+// the colors a category shows when it has none of its own: the store's
+const THEME_FIELDS: { key: ThemeKey; label: string; hint: string; baseKey: string; fallback: string }[] = [
+  { key: 'pageBg', label: 'Fondo', hint: 'El fondo de la pantalla', baseKey: 'pageBg', fallback: '#F5F5F4' },
+  { key: 'cardBg', label: 'Tarjetas y encabezado', hint: 'Las tarjetas de los productos, el encabezado y la barra de abajo', baseKey: 'cardBg', fallback: '#FFFFFF' },
+  { key: 'accentColor', label: 'Acento', hint: 'Botones, cantidades y detalles', baseKey: 'accentColor', fallback: '#7C3AED' },
+  { key: 'textColor', label: 'Letra', hint: 'Nombres, descripciones y título', baseKey: 'textColor', fallback: '#0F172A' },
+  { key: 'priceColor', label: 'Precio', hint: 'El precio de cada producto', baseKey: 'priceColor', fallback: '' },
+]
+const HEX6 = /^#[0-9a-f]{6}$/i
 
 // iPad Air, the most common kiosk tablet
 const DEVICES = {
@@ -88,6 +100,7 @@ export default function KioskPage() {
         const loaded = {
           enabled: !!k.enabled, categoryImages: { ...(k.categoryImages ?? {}) }, floatingImages: { ...(k.floatingImages ?? {}) },
           slideCategories: { ...(k.slideCategories ?? {}) },
+          categoryTheme: k.categoryTheme?.categoryId ? { ...k.categoryTheme } : null,
           catSize: typeof k.catSize === 'number' ? Math.min(CAT_SIZE[1], Math.max(CAT_SIZE[0], k.catSize)) : 100,
         }
         setConfig(loaded)
@@ -172,6 +185,20 @@ export default function KioskPage() {
   }
 
   const kioskLink = slug ? `lyte-app.com/${slug}?kiosko=1` : ''
+
+  const theme = config.categoryTheme
+  function setTheme(key: ThemeKey, value: string) {
+    setConfig(c => c.categoryTheme ? { ...c, categoryTheme: { ...c.categoryTheme, [key]: value || undefined } } : c)
+  }
+  // what the picker shows: its own color, or the store's
+  function themeColor(key: ThemeKey, baseKey: string, fallback: string): string {
+    const own = theme?.[key]
+    if (own && HEX6.test(own)) return own
+    const base = baseConfig[baseKey]
+    if (typeof base === 'string' && HEX6.test(base)) return base
+    if (key === 'priceColor') return themeColor('accentColor', 'accentColor', '#7C3AED')
+    return fallback
+  }
 
   return (
     <div className="cn-page" style={{ maxWidth: 'none' }}>
@@ -316,6 +343,55 @@ export default function KioskPage() {
                     />
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {categories.length > 0 && (
+            <div className="cn-section" data-tour="kiosk-theme">
+              <div className="cn-section-head">
+                <div>
+                  <div className="cn-section-title">Colores de una categoría</div>
+                  <div className="cn-section-sub">Dale a una sola categoría su propio look: cuando el cliente la abre, la pantalla cambia de colores. Lo que no cambies se queda como en el resto de la tienda.</div>
+                </div>
+              </div>
+              <div className="cn-section-body">
+                <div className="cn-label">Categoría</div>
+                <select
+                  className="cn-select"
+                  value={theme?.categoryId ?? ''}
+                  onChange={e => {
+                    const id = e.target.value
+                    setConfig(c => ({ ...c, categoryTheme: id ? { ...(c.categoryTheme ?? {}), categoryId: id } : null }))
+                  }}
+                  aria-label="Categoría con colores propios"
+                >
+                  <option value="">Ninguna (todas iguales)</option>
+                  {categories.map(cat => <option key={cat.id} value={cat.id}>{cat.name}</option>)}
+                </select>
+                {theme && (
+                  <div style={{ marginTop: 12 }}>
+                    {THEME_FIELDS.map(f => {
+                      const own = theme[f.key]
+                      const shown = themeColor(f.key, f.baseKey, f.fallback)
+                      return (
+                        <div key={f.key} className="cn-kiosk-color-row">
+                          <div className="cn-kiosk-color-name">
+                            {f.label}
+                            <div className="cn-toggle-hint">{own ? f.hint : `${f.hint} · como la tienda`}</div>
+                          </div>
+                          <label className="cn-color-custom" style={{ background: shown }} aria-label={`Color de ${f.label}`}>
+                            <input type="color" value={shown} onChange={e => setTheme(f.key, e.target.value)} />
+                          </label>
+                          <button type="button" className="cn-pill-btn" disabled={!own} onClick={() => setTheme(f.key, '')}>Quitar</button>
+                        </div>
+                      )
+                    })}
+                    <div className="cn-toggle-hint" style={{ marginTop: 8 }}>
+                      Si cambias el fondo, revisa también la letra y las tarjetas para que se lean. Para verlo en la vista previa, toca esa categoría abajo.
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

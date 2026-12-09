@@ -611,6 +611,9 @@ type KioskConfig = {
   /** Category ids whose products slide sideways in one row, each photo whole
    *  (its own proportions) and a bit bigger, instead of the square-tile grid */
   slideCategories?: Record<string, boolean>
+  /** One category shown with its own colors (page, cards, accent, text, price);
+   *  anything unset keeps the store's color */
+  categoryTheme?: { categoryId: string; pageBg?: string; cardBg?: string; accentColor?: string; textColor?: string; priceColor?: string } | null
 }
 
 type TemplateConfig = {
@@ -6545,9 +6548,19 @@ export default function StoreShell({ store, products, categories = [], initialBc
     const kCur = kGroups.find(g => g.key === kioskCatId) ?? kGroups[0]
     const kImages = kioskCfg?.categoryImages ?? {}
     const kSlide = !!kCur && !!kioskCfg?.slideCategories?.[kCur.key]
+    const kTheme = kCur && kioskCfg?.categoryTheme?.categoryId === kCur.key ? kioskCfg.categoryTheme : null
     // Prices in the store's own price color, or else its main color (not
     // the app's default purple, which rarely matches a store's look)
-    const kioskStyle = { ...pageStyle, '--sf-kiosk-price': cfg.priceColor || 'var(--sf-accent-color, #7C3AED)' } as React.CSSProperties
+    const kioskStyle = {
+      ...pageStyle,
+      ...(kTheme?.pageBg ? { background: kTheme.pageBg, '--sf-page-bg': kTheme.pageBg } : {}),
+      ...(kTheme?.cardBg ? { '--sf-card-bg': kTheme.cardBg } : {}),
+      ...(kTheme?.accentColor ? { '--sf-accent-color': kTheme.accentColor } : {}),
+      ...(kTheme?.textColor ? { '--sf-text-color': kTheme.textColor, '--sf-cat-title-color': kTheme.textColor } : {}),
+      ...(kTheme?.priceColor ? { '--sf-price-color': kTheme.priceColor } : {}),
+      '--sf-kiosk-price': kTheme?.priceColor || cfg.priceColor || 'var(--sf-accent-color, #7C3AED)',
+    } as React.CSSProperties
+    const kioskDark = kTheme?.pageBg ? isDarkHex(kTheme.pageBg) : pageBgDark
     const kioskDockNut = !!modalProduct && modalNutritionEnabled && !!modalNutritionDisplay
     const tileImg = (g: { key: string; items: Product[] }) =>
       kImages[g.key] || g.items.map(p => p.image_url).find(u => u && !isVideoUrl(u)) || null
@@ -6560,7 +6573,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
       <>
       {renderLogoMorphOverlay()}
       {welcomeOverlay && <div className="sf-welcome-host">{welcomeOverlay}</div>}
-      <div className={`${pageClass} sf-kiosk${pageBgDark ? ' sf-kiosk-dark' : ''}`} style={welcomeOverlay ? { ...kioskStyle, opacity: 0 } : kioskStyle}>
+      <div className={`${pageClass} sf-kiosk${kioskDark ? ' sf-kiosk-dark' : ''}`} style={welcomeOverlay ? { ...kioskStyle, opacity: 0 } : kioskStyle}>
         {renderCheckoutTransition()}
         <header className="sf-kiosk-head" style={cfgHeaderBg ? { background: cfgHeaderBg } : undefined}>
           <div className="sf-kiosk-head-side">

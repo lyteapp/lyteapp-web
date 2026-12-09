@@ -617,6 +617,7 @@ type KioskConfig = {
   /** Every cut-out (PNG) category symbol is painted in the themed category's accent color */
   tintPng?: boolean
 }
+type KioskCategoryTheme = NonNullable<KioskConfig['categoryTheme']>
 
 type TemplateConfig = {
   pageBg?: string; pageFont?: string
@@ -2266,15 +2267,6 @@ export default function StoreShell({ store, products, categories = [], initialBc
     const n = parseInt(m[1], 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255
     return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.55
   })()
-  // Kiosk: the open product's name, description and quantity in the store's
-  // own text color, like every other letter of the kiosk — as long as it
-  // reads on the product sheet (dark letters on a light sheet or light on a
-  // dark one); otherwise they keep the sheet's own colors
-  const kioskModalText = (() => {
-    const t = cfg.textColor
-    if (!t || !/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(t)) return ''
-    return isLightColor(t) === cfgModalDark ? t : ''
-  })()
   // A full-page product modal is otherwise a fixed inset:0 overlay, which
   // hides the store's own header behind it — pin the header above the
   // overlay and start the overlay right below it instead, so it stays
@@ -2888,8 +2880,29 @@ export default function StoreShell({ store, products, categories = [], initialBc
     )
   }
 
-  function renderProductModal() {
+  function renderProductModal(kTheme?: KioskCategoryTheme | null) {
     if (!modalProduct) return null
+    // Kiosk, themed category: the sheet takes that category's colors
+    const mBg = kTheme?.cardBg || kTheme?.pageBg || cfgModalBg
+    const mDark = kTheme?.cardBg || kTheme?.pageBg ? isDarkHex(mBg) : cfgModalDark
+    // Kiosk: the open product's name, description and quantity in the store's
+    // (or the category's) text color — as long as it reads on the sheet;
+    // otherwise they keep the sheet's own colors
+    const mTextRaw = kTheme?.textColor || cfg.textColor
+    const mText = kioskActive && mTextRaw && /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(mTextRaw) && isLightColor(mTextRaw) === mDark ? mTextRaw : ''
+    const mThemedBg = !!(kTheme?.cardBg || kTheme?.pageBg)
+    const mInk = mText || (mDark ? '#F1F5F9' : '#0F172A')
+    const mChipVars = {
+      ...chipVars,
+      ...(mThemedBg ? {
+        '--sf-mt': mInk,
+        '--sf-chip-bg': `color-mix(in srgb, ${mInk} 10%, transparent)`,
+        '--sf-chip-text': mInk,
+        '--sf-chip-border': `color-mix(in srgb, ${mInk} 22%, transparent)`,
+        '--sf-chip-hover-text': mInk,
+      } : {}),
+      ...(kTheme?.accentColor ? { '--sf-chip-sel-bg': kTheme.accentColor, '--sf-chip-sel-text': isDarkHex(kTheme.accentColor) ? '#FFFFFF' : '#0F172A' } : {}),
+    }
     // Kiosk: a product always opens big — full screen, large photo (beside
     // the details on a landscape tablet), bigger text and buttons
     const modalFull = cfgModalFull || kioskActive
@@ -2926,12 +2939,12 @@ export default function StoreShell({ store, products, categories = [], initialBc
         <div className={`sf-modal-wrap${modalFull ? ' sf-modal-wrap-fullpage' : ''}`}>
           {!kioskActive && renderNutritionBadge('sf-modal-nutrition-badge-float')}
         <div
-          className={`sf-modal${cfgModalHalf ? ' sf-modal-half' : ''}${modalFull ? ' sf-modal-fullpage' : ''}${kioskActive ? ' sf-modal-kiosk' : ''}${cfgModalDark ? ' sf-modal-dark' : ''}`}
+          className={`sf-modal${cfgModalHalf ? ' sf-modal-half' : ''}${modalFull ? ' sf-modal-fullpage' : ''}${kioskActive ? ' sf-modal-kiosk' : ''}${mDark ? ' sf-modal-dark' : ''}${mThemedBg ? ' sf-modal-themed' : ''}`}
           style={{
             ...(showHeaderAboveModal ? { height: `calc(100dvh - ${modalTop}px)`, maxHeight: `calc(100dvh - ${modalTop}px)` } : {}),
-            ...(cfgModalBg ? { background: cfgModalBg } : {}),
-            ...(kioskActive && kioskModalText ? { '--sf-kmodal-text': kioskModalText } : {}),
-            ...chipVars,
+            ...(mBg ? { background: mBg } : {}),
+            ...(mText ? { '--sf-kmodal-text': mText } : {}),
+            ...mChipVars,
           } as React.CSSProperties}
           onClick={e => e.stopPropagation()}
           onTouchStartCapture={e => {
@@ -6785,7 +6798,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
           </div>
         )}
 
-        {renderProductModal()}
+        {renderProductModal(kTheme)}
       </div>
       </>
     )

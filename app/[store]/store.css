@@ -2094,6 +2094,13 @@ video.sf-banner-img { object-fit: cover; }
 /* Dark custom modal background: light text on the modal's own surface
    (chips, extras and inputs keep their light cards with dark text). */
 .sf-modal-dark { color: #F1F5F9; }
+/* kiosk, a category with its own colors: the options sit on the sheet in its ink color */
+.sf-modal-themed .sf-modal-extra { background: color-mix(in srgb, var(--sf-mt) 8%, transparent); border-color: color-mix(in srgb, var(--sf-mt) 16%, transparent); }
+.sf-modal-themed .sf-modal-extra.selected { background: color-mix(in srgb, var(--sf-accent-color, #7C3AED) 18%, transparent); border-color: var(--sf-accent-color, #7C3AED); }
+.sf-modal-themed .sf-modal-extra-name { color: var(--sf-mt); }
+.sf-modal-themed .sf-modal-extra-check:not(.on) { background: transparent; border-color: color-mix(in srgb, var(--sf-mt) 40%, transparent); }
+.sf-modal-themed .sf-modal-notes { background: color-mix(in srgb, var(--sf-mt) 8%, transparent); color: var(--sf-mt); border-color: color-mix(in srgb, var(--sf-mt) 16%, transparent); }
+.sf-modal-themed .sf-modal-notes::placeholder { color: color-mix(in srgb, var(--sf-mt) 45%, transparent); }
 .sf-modal-dark :is(.sf-modal-name, .sf-modal-wizard-question, .sf-modal-qty span, .sf-modal-qty button) { color: #F8FAFC; }
 .sf-modal-dark :is(.sf-modal-desc, .sf-modal-wizard-hint) { color: rgba(241,245,249,0.72); }
 .sf-modal-dark .sf-modal-section-title { color: rgba(241,245,249,0.6); }

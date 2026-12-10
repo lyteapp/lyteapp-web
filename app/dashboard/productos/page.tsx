@@ -48,6 +48,8 @@ type ProductOptions = {
   // On sale: price is what's charged, compareAtPrice the original shown
   // struck through on the store; badge replaces the default "-XX%" label.
   sale?:          { compareAtPrice: number; badge?: string; badgeColor?: string }
+  // 2x1: bought in pairs with any other 2x1 product, the cheaper of each pair is free
+  twoForOne?:     boolean
   // How this product opens in the store; unset follows the store's own setting
   modalSize?:     'full' | 'half'
 }
@@ -122,6 +124,7 @@ export default function ProductosPage() {
   // extra gallery photos — product-level and per color variant
   const [optImages, setOptImages]               = useState<string[]>([])
   const [optSaleEnabled, setOptSaleEnabled]     = useState(false)
+  const [optTwoForOne, setOptTwoForOne]         = useState(false)
   const [optSaleWas, setOptSaleWas]             = useState('')
   const [optSaleBadge, setOptSaleBadge]         = useState('')
   const [optSaleColor, setOptSaleColor]         = useState('')
@@ -198,6 +201,7 @@ export default function ProductosPage() {
     setOptCalories(''); setOptFat(''); setOptProtein(''); setOptCarbs('')
     setOptImages([])
     setOptSaleEnabled(false); setOptSaleWas(''); setOptSaleBadge(''); setOptSaleColor('')
+    setOptTwoForOne(false)
   }
 
   function openAdd() {
@@ -220,6 +224,7 @@ export default function ProductosPage() {
     setOptColorVariants(opts.colorVariants ?? [])
     setOptImages(opts.images ?? [])
     setOptSaleEnabled(!!opts.sale)
+    setOptTwoForOne(!!opts.twoForOne)
     setOptSaleWas(opts.sale ? String(opts.sale.compareAtPrice) : '')
     setOptSaleBadge(opts.sale?.badge ?? '')
     setOptSaleColor(opts.sale?.badgeColor ?? '')
@@ -549,11 +554,12 @@ export default function ProductosPage() {
       } : undefined,
       images: optImages,
       sale: optSaleEnabled ? { compareAtPrice: saleWasNum, badge: optSaleBadge.trim() || undefined, badgeColor: optSaleColor || undefined } : undefined,
+      twoForOne: optTwoForOne || undefined,
     }
     const hasOpts = opts.variables!.length > 0 || opts.colors!.length > 0 ||
       (opts.colorVariants?.length ?? 0) > 0 ||
       opts.additionals!.length > 0 || opts.allowNotes || !!opts.nutrition ||
-      opts.images!.length > 0 || !!opts.sale || !!opts.modalSize
+      opts.images!.length > 0 || !!opts.sale || !!opts.modalSize || !!opts.twoForOne
 
     const payload = {
       store_id: storeId, name: name.trim(),
@@ -776,6 +782,18 @@ export default function ProductosPage() {
               </div>
             </div>
           )}
+
+          <div className="pr-field">
+            <div className="pr-toggle-row" onClick={() => { setOptTwoForOne(v => !v); setIsDirty(true) }}>
+              <div className={`pr-toggle ${optTwoForOne ? 'on' : ''}`}><div className="pr-toggle-knob" /></div>
+              <span className="pr-toggle-lbl">Promoción 2x1</span>
+            </div>
+            {optTwoForOne && (
+              <div className="pr-opts-box-hint" style={{ marginTop: 6 }}>
+                El cliente puede combinar este producto con cualquier otro que tenga el 2x1: de cada pareja, el más barato sale gratis.
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

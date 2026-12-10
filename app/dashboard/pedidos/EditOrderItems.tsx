@@ -11,7 +11,7 @@ type Choice = { value: string; price?: number }
 type Group = { label: string; choices: (Choice | string)[]; min?: number; max?: number }
 type Additional = { name: string; price: number }
 type ProductOptions = { variables?: Group[]; additionals?: Additional[]; colors?: string[]; colorVariants?: { label: string }[] }
-export type EditableSelected = { variables?: Record<string, string[] | string>; color?: string; additionals?: { name: string; price: number }[]; notes?: string }
+export type EditableSelected = { variables?: Record<string, string[] | string>; color?: string; additionals?: { name: string; price: number }[]; notes?: string; promo?: string }
 export type EditableItem = {
   id: string; product_id?: string | null; product_name: string; product_price: number
   quantity: number; subtotal: number; selected_options?: EditableSelected | null
@@ -68,7 +68,7 @@ export default function EditOrderItems({ order, onClose, onSaved }: {
       const n = (d.variables[g.label] ?? []).length
       return n < min && (had || n > 0)
     })
-    return { subtotal: ((cents(item.product_price) + cents(variablePrice + addsPrice)) * item.quantity) / 100, ok: !missing, missing: missing?.label }
+    return { subtotal: item.selected_options?.promo ? 0 : ((cents(item.product_price) + cents(variablePrice + addsPrice)) * item.quantity) / 100, ok: !missing, missing: missing?.label }
   }), [order.items, defs, drafts])
 
   const delta = lines.reduce((a, l, i) => a + cents(l.subtotal) - cents(order.items[i].subtotal), 0)

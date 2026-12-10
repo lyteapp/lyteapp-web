@@ -130,6 +130,15 @@ function productSale(p: { price: number; options?: ProductOptions | null }): { w
     : undefined
   return { was, badge: p.options?.sale?.badge?.trim() || (pct > 0 ? `-${pct}%` : 'Oferta'), style }
 }
+// 2x1: every unit of a 2x1 product goes in pairs, dearest with the next dearest,
+// and the cheaper of each pair is free. Returns the free units of each cart line.
+function twoForOneFree(lines: { id: string; unit: number; quantity: number; promo: boolean }[]): Record<string, number> {
+  const units = lines.filter(l => l.promo).flatMap(l => Array.from({ length: l.quantity }, () => ({ id: l.id, unit: l.unit })))
+  units.sort((a, b) => b.unit - a.unit)
+  const free: Record<string, number> = {}
+  for (let i = 1; i < units.length; i += 2) free[units[i].id] = (free[units[i].id] ?? 0) + 1
+  return free
+}
 // Product-card images are requested at this width, so the browser already
 // has it cached by the time the product modal opens.
 const CARD_IMG_WIDTH = 750
@@ -414,6 +423,8 @@ type ProductOptions = {
   // On sale: `price` is what's charged; compareAtPrice is the original
   // shown struck through. badge overrides the default "-XX%" label.
   sale?:          { compareAtPrice: number; badge?: string; badgeColor?: string }
+  // 2x1: with any other 2x1 product, the cheaper of each pair is free
+  twoForOne?:     boolean
   // How this product opens (full screen or a window); unset follows the store's setting
   modalSize?:     'full' | 'half'
 }
@@ -422,6 +433,8 @@ type SelectedOptions = {
   color?:       string
   additionals?: Additional[]
   notes?:       string
+  // an order line that is the free half of a 2x1 pair
+  promo?:       '2x1'
 }
 type CartItem = {
   id: string; productId?: string; name: string; price: number; extraPrice: number
@@ -1681,6 +1694,8 @@ export default function StoreShell({ store, products, categories = [], initialBc
   const [modalQty, setModalQty]               = useState(1)
   // the cart line being edited from the checkout (the modal then saves over it instead of adding)
   const [editingKey, setEditingKey]           = useState<string | null>(null)
+  // 2x1: the panel with every 2x1 product ('offer' right after adding one, 'browse' from the kiosk notice)
+  const [promoPanel, setPromoPanel]           = useState<'offer' | 'browse' | null>(null)
   const [modalStep, setModalStep]             = useState(0)
 
   // Live nutrition totals + a slow "loading in" animation whenever they change
@@ -2062,7 +2077,12 @@ export default function StoreShell({ store, products, categories = [], initialBc
 
   const cartItems  = Object.values(cart).filter(i => i.quantity > 0)
   const cartCount  = cartItems.reduce((s, i) => s + i.quantity, 0)
-  const cartTotal  = cartItems.reduce((s, i) => s + (i.price + i.extraPrice) * i.quantity, 0)
+  // 2x1: the current product settings decide (a cart saved earlier may carry old ones)
+  const isPromoItem = (i: CartItem) => !!(products.find(p => p.id === (i.productId ?? i.id))?.options?.twoForOne ?? i.options?.twoForOne)
+  const promoFree = twoForOneFree(cartItems.map(i => ({ id: i.id, unit: i.price + i.extraPrice, quantity: i.quantity, promo: isPromoItem(i) })))
+  const promoDiscount = cartItems.reduce((s, i) => s + (promoFree[i.id] ?? 0) * (i.price + i.extraPrice), 0)
+  const cartGross  = cartItems.reduce((s, i) => s + (i.price + i.extraPrice) * i.quantity, 0)
+  const cartTotal  = cartGross - promoDiscount
 
   // ── Checkout settings ──
   const cs                   = store.checkout_settings ?? {}
@@ -2880,6 +2900,42 @@ export default function StoreShell({ store, products, categories = [], initialBc
     )
   }
 
+  // 2x1: every 2x1 product on offer (a partner right after adding one, or browsing from the kiosk notice)
+  function renderPromoPanel() {
+    if (!promoPanel) return null
+    const hidden = new Set(cfg.hiddenCategoryIds ?? [])
+    const list = products.filter(p => {
+      if (!p.options?.twoForOne) return false
+      const ids = p.category_ids ?? (p.category_id ? [p.category_id] : [])
+      return ids.length === 0 || ids.some(id => !hidden.has(id))
+    })
+    if (list.length === 0) return null
+    const offer = promoPanel === 'offer'
+    return (
+      <div className="sf-promo-overlay" onClick={() => setPromoPanel(null)}>
+        <div className="sf-promo-card" role="dialog" aria-modal="true" aria-label="Promoción 2x1" onClick={e => e.stopPropagation()}>
+          <span className="sf-promo-pill big">2x1</span>
+          <div className="sf-promo-title">{offer ? '¡Agrega otro con el 2x1!' : 'Promoción 2x1'}</div>
+          <div className="sf-promo-sub">{offer ? 'Elige tu segundo producto con la misma promo: el más barato de la pareja sale gratis.' : 'Combina dos productos con la etiqueta 2x1: el más barato de la pareja sale gratis.'}</div>
+          <div className="sf-promo-list">
+            {list.map(p => (
+              <button key={p.id} type="button" className="sf-promo-item" onClick={() => { setPromoPanel(null); openProductModal(p) }}>
+                <span className="sf-promo-item-img">
+                  {p.image_url && !isVideoUrl(p.image_url)
+                    ? <img src={resizedImg(p.image_url, 240)} alt="" />
+                    : <span>{p.name.trim().charAt(0).toUpperCase()}</span>}
+                </span>
+                <span className="sf-promo-item-name">{p.name}</span>
+                <span className="sf-promo-item-price">{currencySymbol}{Number(p.price).toFixed(2)}</span>
+              </button>
+            ))}
+          </div>
+          <button type="button" className="sf-promo-close" onClick={() => setPromoPanel(null)}>{offer ? 'Ahora no' : 'Cerrar'}</button>
+        </div>
+      </div>
+    )
+  }
+
   function renderProductModal(kTheme?: KioskCategoryTheme | null) {
     if (!modalProduct) return null
     // Kiosk, themed category: the sheet takes that category's colors
@@ -3127,6 +3183,9 @@ export default function StoreShell({ store, products, categories = [], initialBc
                     </>
                   : modalExtraPrice > 0 && <span className="sf-modal-base-price-was">{currencySymbol}{Number(modalProduct.price).toFixed(2)}</span>}
               </div>
+              {modalProduct.options?.twoForOne && (
+                <div className="sf-modal-promo"><span className="sf-promo-pill">2x1</span>Combínalo con otro producto 2x1: el más barato sale gratis</div>
+              )}
             </div>
           </div>
 
@@ -3447,6 +3506,11 @@ export default function StoreShell({ store, products, categories = [], initialBc
     })
     setEditingKey(null)
     setModalProduct(null)
+    // 2x1: a lone promo unit is offered a partner
+    if (modalProduct.options?.twoForOne) {
+      const units = Object.values(cart).filter(i => i.id !== editingKey && isPromoItem(i)).reduce((s, i) => s + i.quantity, 0) + modalQty
+      if (units % 2 === 1) setPromoPanel('offer')
+    }
   }
 
   function clearCart() { setCart({}); clearSavedCart() }
@@ -3638,13 +3702,16 @@ export default function StoreShell({ store, products, categories = [], initialBc
           payment_proof_url: proofUrl,
           kiosk_cash: !!staffPay,
           from_kiosk: kioskActive,
-          items: cartItems.map(i => ({
-            product_id: i.productId ?? i.id,
-            product_name: i.name, product_price: i.price,
-            quantity: i.quantity,
-            subtotal: +((i.price + i.extraPrice) * i.quantity).toFixed(2),
-            selected_options: i.selectedOptions ?? null,
-          })),
+          items: cartItems.flatMap(i => {
+            // 2x1: the free units are their own line, at no charge
+            const free = promoFree[i.id] ?? 0
+            const paid = i.quantity - free
+            const base = { product_id: i.productId ?? i.id, product_name: i.name }
+            return [
+              ...(paid > 0 ? [{ ...base, product_price: i.price, quantity: paid, subtotal: +((i.price + i.extraPrice) * paid).toFixed(2), selected_options: i.selectedOptions ?? null }] : []),
+              ...(free > 0 ? [{ ...base, product_price: 0, quantity: free, subtotal: 0, selected_options: { ...(i.selectedOptions ?? {}), promo: '2x1' } }] : []),
+            ]
+          }),
         }),
       })
       if (!orderRes.ok) {
@@ -3715,8 +3782,9 @@ export default function StoreShell({ store, products, categories = [], initialBc
         ...(paymentLabel ? [`*Pago:* ${paymentLabel}${debitNote}`] : []),
         '', '*Productos:*',
         ...cartItems.flatMap(i => {
-          const unitTotal = (i.price + i.extraPrice) * i.quantity
-          const rows = [`  - ${i.quantity}x ${i.name}  ${currencySymbol}${unitTotal.toFixed(2)}`]
+          const free = promoFree[i.id] ?? 0
+          const unitTotal = (i.price + i.extraPrice) * (i.quantity - free)
+          const rows = [`  - ${i.quantity}x ${i.name}  ${currencySymbol}${unitTotal.toFixed(2)}${free > 0 ? `  (2x1: ${free} gratis)` : ''}`]
           const so = i.selectedOptions
           if (so?.variables) Object.values(so.variables).forEach(v => rows.push(`    ${variableValueLabel(v)}`))
           if (so?.color)     rows.push(`    Color: ${so.color}`)
@@ -5052,7 +5120,11 @@ export default function StoreShell({ store, products, categories = [], initialBc
                     {item.selectedOptions.notes && <span className="sf-co-opt-note">{item.selectedOptions.notes}</span>}
                   </div>
                 )}
-                <div className="sf-co-price">{currencySymbol}{((item.price + item.extraPrice) * item.quantity).toFixed(2)}</div>
+                <div className="sf-co-price">
+                  {(promoFree[item.id] ?? 0) > 0 && <span className="sf-price-was" style={{ marginRight: 6 }}>{currencySymbol}{((item.price + item.extraPrice) * item.quantity).toFixed(2)}</span>}
+                  {currencySymbol}{((item.price + item.extraPrice) * (item.quantity - (promoFree[item.id] ?? 0))).toFixed(2)}
+                </div>
+                {(promoFree[item.id] ?? 0) > 0 && <div className="sf-co-promo-tag">2x1 · {promoFree[item.id]} gratis</div>}
                 {itemEditable(item) && <button type="button" className="sf-co-edit" onClick={() => openEditItem(item)}>Editar</button>}
                 {cal !== null && <div className="sf-co-cal">{Math.round(cal)} kcal</div>}
               </div>
@@ -5565,7 +5637,8 @@ export default function StoreShell({ store, products, categories = [], initialBc
           {coSteps && (
             // one step at a time: by the time of paying, the location is set, so this is the whole amount
             <div className="sf-co-paysum">
-              <div><span>Productos</span><span>{currencySymbol}{cartTotal.toFixed(2)}</span></div>
+              <div><span>Productos</span><span>{currencySymbol}{cartGross.toFixed(2)}</span></div>
+              {promoDiscount > 0 && <div><span>Promoción 2x1</span><span>−{currencySymbol}{promoDiscount.toFixed(2)}</span></div>}
               {deliveryFeeAmt > 0 && <div><span>Envío{matchedZone ? ` · ${matchedZone.name}` : ''}</span><span>{currencySymbol}{deliveryFeeAmt.toFixed(2)}</span></div>}
               <div className="total"><span>Total a pagar</span><span>{currencySymbol}{orderTotal.toFixed(2)}</span></div>
               {vesAmount && <div className="bs"><span>Total en Bs</span><span>Bs {vesAmount.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>}
@@ -5800,6 +5873,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
 
       {/* Modal inside checkout too */}
       {renderProductModal()}
+      {renderPromoPanel()}
 
       {lightbox && (
         <div className="sf-lightbox" onClick={() => setLightbox(null)}>
@@ -6270,6 +6344,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
           )}
           {qty > 0 && <div className="sf-card-badge">{qty}</div>}
           {productSale(product) && <div className="sf-sale-badge" style={productSale(product)!.style}>{productSale(product)!.badge}</div>}
+          {product.options?.twoForOne && <div className={`sf-promo-badge${productSale(product) ? ' below' : ''}`}>2x1</div>}
           {swipeCount > 1 && (
             <div className="sf-slide-dots">
               {Array.from({ length: swipeCount }, (_, i) => (
@@ -6391,6 +6466,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
           )}
           {getProdQty(product.id) > 0 && <div className="sf-card-badge">{getProdQty(product.id)}</div>}
           {productSale(product) && <div className="sf-sale-badge" style={productSale(product)!.style}>{productSale(product)!.badge}</div>}
+          {product.options?.twoForOne && <div className={`sf-promo-badge${productSale(product) ? ' below' : ''}`}>2x1</div>}
           {swipeCount > 1 && (
             <div className="sf-slide-dots">
               {Array.from({ length: swipeCount }, (_, i) => (
@@ -6509,6 +6585,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
           )}
           {getProdQty(product.id) > 0 && <div className="sf-card-badge">{getProdQty(product.id)}</div>}
           {productSale(product) && <div className="sf-sale-badge" style={productSale(product)!.style}>{productSale(product)!.badge}</div>}
+          {product.options?.twoForOne && <div className={`sf-promo-badge${productSale(product) ? ' below' : ''}`}>2x1</div>}
           {swipeCount > 1 && (
             <div className="sf-slide-dots">
               {Array.from({ length: swipeCount }, (_, i) => (
@@ -6690,6 +6767,13 @@ export default function StoreShell({ store, products, categories = [], initialBc
           {kCur ? (
             <>
               <h1 className="sf-kiosk-title">{kCur.name}</h1>
+              {products.some(p => p.options?.twoForOne) && (
+                <button type="button" className="sf-kiosk-promo" onClick={() => setPromoPanel('browse')}>
+                  <span className="sf-promo-pill">2x1</span>
+                  <span>Lleva dos y el más barato sale gratis</span>
+                  <span className="sf-kiosk-promo-go">Ver productos</span>
+                </button>
+              )}
               {dietFilter.length > 0 && (
                 <button type="button" className="sf-diet-active" onClick={() => setDietFilter([])}>
                   <span>Solo {dietNames}</span>
@@ -6715,6 +6799,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
                             : <img src={resizedImg(p.image_url, kSlide ? 900 : 600)} srcSet={imgSrcSet(p.image_url, [400, 600, 900])} sizes={kSlide ? '(orientation: landscape) 30vw, 44vw' : '(orientation: landscape) 25vw, 33vw'} alt="" />
                           : <span className="sf-kiosk-ph">{p.name.trim().charAt(0).toUpperCase()}</span>}
                         {qty > 0 && <span className="sf-kiosk-qty">{qty}</span>}
+                        {p.options?.twoForOne && <span className="sf-promo-badge">2x1</span>}
                       </span>
                       <span className="sf-kiosk-card-body">
                         <span className="sf-kiosk-card-name">{p.name}</span>
@@ -6799,6 +6884,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
         )}
 
         {renderProductModal(kTheme)}
+        {renderPromoPanel()}
       </div>
       </>
     )
@@ -7064,6 +7150,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
                       }
                       {getProdQty(vitHero.id) > 0 && <div className="sf-card-badge sf-vit-badge">{getProdQty(vitHero.id)}</div>}
                       {productSale(vitHero) && <div className="sf-sale-badge" style={productSale(vitHero)!.style}>{productSale(vitHero)!.badge}</div>}
+                      {vitHero.options?.twoForOne && <div className={`sf-promo-badge${productSale(vitHero) ? ' below' : ''}`}>2x1</div>}
                     </div>
                     <div className="sf-vit-hero-body">
                       <div className="sf-vit-hero-name">{vitHero.name}</div>
@@ -7234,6 +7321,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
       </footer>
 
       {renderProductModal()}
+      {renderPromoPanel()}
 
       {lightbox && (
         <div className="sf-lightbox" onClick={() => setLightbox(null)}>

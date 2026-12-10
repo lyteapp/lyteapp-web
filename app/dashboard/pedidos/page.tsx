@@ -31,6 +31,7 @@ type SelectedOptions = {
   color?: string
   additionals?: { name: string; price: number }[]
   notes?: string
+  promo?: string
 }
 
 // What the customer picked for one product (size, base, extras, notes…)
@@ -108,6 +109,7 @@ interface DisplayOrder {
       color?: string
       additionals?: { name: string; price: number }[]
       notes?: string
+      promo?: string
     } | null
   }[]
 }
@@ -824,7 +826,7 @@ export default function PedidosPage() {
                           <span className="pd-comanda-qty">{item.quantity}x</span>
                           <div className="pd-comanda-item-body">
                             <div className="pd-comanda-item-row">
-                              <span className="pd-comanda-pname">{item.product_name}</span>
+                              <span className="pd-comanda-pname">{item.product_name}{opts?.promo && <span className="pd-promo-tag">2x1 gratis</span>}</span>
                               <span className="pd-comanda-price">${Number(item.subtotal).toFixed(2)}</span>
                             </div>
                             {opts && (
@@ -1010,7 +1012,7 @@ export default function PedidosPage() {
                             <div key={item.id} className={`pd-item${hasOptions(item.selected_options) ? ' pd-item--opts' : ''}`}>
                               <div className="pd-item-qty">{item.quantity}</div>
                               <div className="pd-item-body">
-                                <div className="pd-item-name">{item.product_name}</div>
+                                <div className="pd-item-name">{item.product_name}{item.selected_options?.promo && <span className="pd-promo-tag">2x1 gratis</span>}</div>
                                 {hasOptions(item.selected_options) && <ItemOptions opts={item.selected_options} />}
                               </div>
                               <div className="pd-item-price">{fmt(item.subtotal)}</div>

@@ -6,7 +6,7 @@ export type Choice = { value: string; price?: number }
 export type Group = { label: string; choices: (Choice | string)[]; min?: number; max?: number }
 export type Additional = { name: string; price: number } & Record<string, unknown>
 export type ProductOptions = { variables?: Group[]; additionals?: Additional[]; colors?: string[]; colorVariants?: { label: string }[] }
-export type Selected = { variables?: Record<string, string[] | string>; color?: string; additionals?: Additional[]; notes?: string }
+export type Selected = { variables?: Record<string, string[] | string>; color?: string; additionals?: Additional[]; notes?: string; promo?: string }
 export type ItemRow = { id: string; product_id: string | null; product_price: number; quantity: number; subtotal: number; selected_options: Selected | null }
 
 export const cents = (n: number) => Math.round(Number(n) * 100)
@@ -56,7 +56,10 @@ export function editItem(row: ItemRow, input: Selected, opts: ProductOptions): {
     ...(color ? { color } : {}),
     ...(additionals.length ? { additionals } : {}),
     ...(notes ? { notes } : {}),
+    ...(row.selected_options?.promo ? { promo: row.selected_options.promo } : {}),
   }
   const extra = additionals.reduce((s, a) => s + Number(a.price || 0), 0) + variablePrice
+  // the free half of a 2x1 pair stays free
+  if (row.selected_options?.promo) return { next, subtotalCents: 0 }
   return { next, subtotalCents: Math.round((cents(row.product_price) + cents(extra)) * row.quantity) }
 }

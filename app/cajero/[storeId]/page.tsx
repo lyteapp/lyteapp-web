@@ -169,7 +169,9 @@ export default function CajeroPage() {
   }
   // whether the store takes orders (closed by hand or by its hours), and who closed it
   const [storeState, setStoreState] = useState<{ open: boolean; reason: 'manual' | 'schedule' | null; by: string | null; at: string | null }>({ open: true, reason: null, by: null, at: null })
-  const [storeCode, setStoreCode] = useState<{ closing: boolean; value: string } | null>(null)
+  const [storeCode, setStoreCode] = useState<{ closing: boolean; value: string; cash: string; floatOnly?: boolean } | null>(null)
+  // the shift of the register: who opened it, and the float they put in
+  const [shift, setShift] = useState<{ opened_by: string | null; opened_at: string; opening_float: number | null } | null>(null)
   const [storeBusy, setStoreBusy]   = useState(false)
   const [storeError, setStoreError] = useState('')
   const [cxcCollect, setCxcCollect] = useState<{ order: Order; method: string } | null>(null)
@@ -209,6 +211,7 @@ export default function CajeroPage() {
       setCxc(json.cxc ?? { open: [], collected: [] })
       setCxcInSales(json.store?.cxcInSales !== false)
       setStoreState({ open: json.store?.open !== false, reason: json.store?.closedReason ?? null, by: json.store?.closedBy ?? null, at: json.store?.closedAt ?? null })
+      setShift(json.shift ?? null)
       setLastUpdate(new Date())
       return { ok: true }
     } catch {
@@ -403,15 +406,20 @@ export default function CajeroPage() {
     }
   }
 
-  // ── Close or open the store (no new orders while it is closed): asks for a cashier's code ──
-  async function setStoreClosed(closed: boolean, code: string) {
+  // ── Close or open the store (no new orders while it is closed): asks for a cashier's code and the cash ──
+  // Opening takes the float of the day; closing, everything counted in the register (float included)
+  async function setStoreClosed(closed: boolean, code: string, cash: string, floatOnly = false) {
     const pin = sessionStorage.getItem(SESSION_KEY(storeId)) ?? ''
+    const amount = num(cash)
+    if (!Number.isFinite(amount) || amount < 0) { setStoreError(closed ? 'Escribe el efectivo que hay en caja' : 'Escribe el fondo de caja'); return }
     setStoreBusy(true); setStoreError('')
     try {
       const res = await fetch('/api/caja', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-cajero-pin': pin },
-        body: JSON.stringify({ action: 'set_store_closed', storeId, closed, code, verifiedBy: cajeraName }),
+        body: JSON.stringify(floatOnly
+          ? { action: 'cash_start', storeId, code, cash: amount, verifiedBy: cajeraName }
+          : { action: 'set_store_closed', storeId, closed, code, cash: amount, verifiedBy: cajeraName }),
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) { setStoreError(json.error ?? 'No se pudo guardar'); return }
@@ -720,15 +728,22 @@ export default function CajeroPage() {
       <div className={`cj-store${storeState.open ? '' : ' closed'}`}>
         <div className="cj-store-text">
           {storeState.open
-            ? 'Tienda abierta · recibe pedidos'
+            ? <>Tienda abierta · recibe pedidos{shift?.opening_float != null ? <> · Fondo de caja <b>${shift.opening_float.toFixed(2)}</b></> : null}</>
             : storeState.reason === 'schedule'
               ? 'Tienda cerrada por horario · no recibe pedidos'
               : <>Tienda cerrada{storeState.by ? <> por <b>{storeState.by}</b></> : null}{storeState.at ? ` · ${when(storeState.at)}` : ''} · no recibe pedidos</>}
         </div>
         {(storeState.open || storeState.reason === 'manual') && (
-          <button className="cj-store-btn" onClick={() => { setStoreError(''); setStoreCode({ closing: storeState.open, value: '' }) }} disabled={storeBusy}>
-            {storeState.open ? 'Cerrar tienda' : 'Abrir tienda'}
-          </button>
+          <div className="cj-store-btns">
+            {storeState.open && !shift && (
+              <button className="cj-store-btn" onClick={() => { setStoreError(''); setStoreCode({ closing: false, value: '', cash: '', floatOnly: true }) }} disabled={storeBusy}>
+                Fondo de caja
+              </button>
+            )}
+            <button className="cj-store-btn" onClick={() => { setStoreError(''); setStoreCode({ closing: storeState.open, value: '', cash: '' }) }} disabled={storeBusy}>
+              {storeState.open ? 'Cerrar tienda' : 'Abrir tienda'}
+            </button>
+          </div>
         )}
       </div>
 
@@ -1097,19 +1112,34 @@ export default function CajeroPage() {
       {storeCode && (
         <div className="cj-modal" onClick={() => { if (!storeBusy) setStoreCode(null) }}>
           <div className="cj-modal-card" onClick={e => e.stopPropagation()}>
-            <div className="cj-modal-title">{storeCode.closing ? 'Cerrar tienda' : 'Abrir tienda'}</div>
-            <div className="cj-modal-sub">{storeCode.closing ? 'No entrarán más pedidos hasta que se abra de nuevo.' : 'La tienda volverá a recibir pedidos.'}</div>
+            <div className="cj-modal-title">{storeCode.floatOnly ? 'Fondo de caja' : storeCode.closing ? 'Cerrar tienda' : 'Abrir tienda'}</div>
+            <div className="cj-modal-sub">{storeCode.floatOnly ? 'El efectivo con el que empieza la caja hoy.' : storeCode.closing ? 'No entrarán más pedidos hasta que se abra de nuevo.' : 'La tienda volverá a recibir pedidos.'}</div>
+            <div className="cj-modal-note" style={{ marginBottom: 6 }}>
+              {storeCode.closing ? 'Efectivo total en caja, con el fondo ($)' : 'Fondo de caja de hoy ($)'}
+            </div>
+            <div className="cj-pay-amount-wrap" style={{ marginBottom: 10 }}>
+              <input
+                className="cj-pay-input"
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                autoFocus
+                placeholder="0.00"
+                value={storeCode.cash}
+                onChange={e => setStoreCode(c => c && { ...c, cash: e.target.value })}
+              />
+            </div>
+            {storeCode.closing && <div className="cj-modal-note" style={{ marginBottom: 10 }}>Cuenta todo el efectivo de la caja (dólares y bolívares, estos en su valor en $) y escríbelo aquí.</div>}
             <div className="cj-pay-amount-wrap" style={{ marginBottom: 10 }}>
               <input
                 className="cj-pay-input"
                 type="password"
                 inputMode="numeric"
                 autoComplete="off"
-                autoFocus
                 placeholder="Código del cajero"
                 value={storeCode.value}
                 onChange={e => setStoreCode(c => c && { ...c, value: e.target.value })}
-                onKeyDown={e => { if (e.key === 'Enter' && storeCode.value.trim() && !storeBusy) setStoreClosed(storeCode.closing, storeCode.value) }}
+                onKeyDown={e => { if (e.key === 'Enter' && storeCode.value.trim() && storeCode.cash.trim() && !storeBusy) setStoreClosed(storeCode.closing, storeCode.value, storeCode.cash, storeCode.floatOnly) }}
               />
             </div>
             <div className="cj-modal-note">Queda registrado con el nombre de quien pone su código.</div>
@@ -1119,10 +1149,10 @@ export default function CajeroPage() {
               <button
                 className="cj-modal-save"
                 style={storeCode.closing ? { background: '#DC2626' } : { background: '#16A34A' }}
-                disabled={storeBusy || !storeCode.value.trim()}
-                onClick={() => setStoreClosed(storeCode.closing, storeCode.value)}
+                disabled={storeBusy || !storeCode.value.trim() || !storeCode.cash.trim()}
+                onClick={() => setStoreClosed(storeCode.closing, storeCode.value, storeCode.cash, storeCode.floatOnly)}
               >
-                {storeBusy ? 'Guardando...' : storeCode.closing ? 'Cerrar tienda' : 'Abrir tienda'}
+                {storeBusy ? 'Guardando...' : storeCode.floatOnly ? 'Guardar fondo' : storeCode.closing ? 'Cerrar tienda' : 'Abrir tienda'}
               </button>
             </div>
           </div>

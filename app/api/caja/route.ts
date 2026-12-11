@@ -3,6 +3,7 @@ import { after } from 'next/server'
 import { collectedLines } from '../../lib/cxc'
 import { emailStoreToggle } from '../../lib/storeToggleEmail'
 import { storeOpenState, type CloseSettings, type OperatingHours } from '../../lib/storeHours'
+import { cashSales, type CashOrder } from '../../lib/cashShift'
 
 const supa = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -112,7 +113,58 @@ export async function GET(req: Request) {
     cajera: result.cajera,
     orders: orders ?? [],
     cxc: { open: cxcOpen ?? [], collected: cxcDone ?? [] },
+    shift: await openShiftOf(storeId),
   })
+}
+
+// ── Cash control: the float put in when the register opens, the cash counted when it closes ──
+
+type Shift = { id: string; opened_at: string; opened_by: string | null; opening_float: number | null }
+
+async function openShiftOf(storeId: string): Promise<Shift | null> {
+  const { data } = await supa.from('cash_shifts').select('id, opened_at, opened_by, opening_float')
+    .eq('store_id', storeId).is('closed_at', null).order('opened_at', { ascending: false }).limit(1).maybeSingle()
+  return data ? { ...data, opening_float: data.opening_float == null ? null : Number(data.opening_float) } : null
+}
+
+/** An amount of money typed on the screen: a number from 0 up (undefined when none was sent) */
+function moneyOf(raw: unknown): number | null | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined
+  const n = Number(raw)
+  return Number.isFinite(n) && n >= 0 && n <= 10_000_000 ? Math.round(n * 100) / 100 : null
+}
+
+async function startShift(storeId: string, who: string, openingFloat: number, at: string): Promise<boolean> {
+  // one left open (closed by a screen that did not count) ends here
+  await supa.from('cash_shifts').update({ closed_at: at }).eq('store_id', storeId).is('closed_at', null)
+  const { error } = await supa.from('cash_shifts').insert({ store_id: storeId, opened_at: at, opened_by: who, opening_float: openingFloat })
+  if (error) console.error('cash shift start failed', error)
+  return !error
+}
+
+/** Ends the shift with what was counted, and works out what the register should hold: float + cash sales */
+async function endShift(storeId: string, who: string, counted: number, at: string, storeSince: string | null): Promise<{ expected: number; difference: number } | null> {
+  const open = await openShiftOf(storeId)
+  let since: string
+  if (open) since = open.opened_at
+  else {
+    const { data: last } = await supa.from('cash_shifts').select('closed_at').eq('store_id', storeId)
+      .not('closed_at', 'is', null).order('closed_at', { ascending: false }).limit(1).maybeSingle()
+    since = last?.closed_at ?? storeSince ?? new Date(Date.parse(at) - 86_400_000).toISOString()
+  }
+  const iso = new Date(since).toISOString()
+  const { data: rows } = await supa.from('orders')
+    .select('total,status,created_at,payment_method,payment_split,payment_verified_by,cxc_amount,cxc_collected_at,cxc_collected_method')
+    .eq('store_id', storeId).or(`created_at.gte.${iso},cxc_collected_at.gte.${iso}`).limit(5000)
+  const sales = cashSales((rows ?? []) as CashOrder[], Date.parse(since), Date.parse(at) + 1)
+  const float = open?.opening_float ?? 0
+  const expected = Math.round((float + sales.usd + sales.bs) * 100) / 100
+  const fields = { closed_at: at, closed_by: who, closing_cash: counted, expected_cash: expected, cash_usd: sales.usd, cash_bs: sales.bs }
+  const { error } = open
+    ? await supa.from('cash_shifts').update(fields).eq('id', open.id)
+    : await supa.from('cash_shifts').insert({ store_id: storeId, opened_at: since, opening_float: null, ...fields })
+  if (error) { console.error('cash shift end failed', error); return null }
+  return { expected, difference: Math.round((counted - expected) * 100) / 100 }
 }
 
 // The ways Caja can record a payment (the labels the Caja screens know).
@@ -236,28 +288,50 @@ async function collectCxc(req: Request, body: Record<string, unknown>) {
   return Response.json({ ok: true, by: who, update })
 }
 
-// Close or open the store by hand (e.g. when the register is closed for the day): while
-// closed, no new orders are taken. It takes a cashier's code, and whoever's code it is
-// stays with the setting (name and time) and is told to the owner.
-async function setStoreClosed(req: Request, body: Record<string, unknown>) {
-  const { storeId, closed, code, verifiedBy } = body as { storeId?: string; closed?: unknown; code?: unknown; verifiedBy?: string }
-  if (!storeId || typeof closed !== 'boolean') return Response.json({ error: 'Missing fields' }, { status: 400 })
-
-  // The code typed here is what counts, not the PIN the tablet logged in with (which can be
-  // out of date after the owner changes cashiers): it also says whose name goes on the change.
-  // A store with no cashier codes has none to ask.
+// The cashier's code typed for a change of the register (not the PIN the tablet logged in with, which
+// can be out of date after the owner changes cashiers): it also says whose name goes on the change.
+// A store with no cashier codes has none to ask.
+async function authorizeCashier(req: Request, storeId: string, code: unknown): Promise<{ actor: Cajera | null } | { error: Response }> {
   const pin = req.headers.get('x-cajero-pin') ?? ''
   let result: VerifyResult
   if (await hasCajaPin(storeId)) {
     const typed = typeof code === 'string' ? code.trim() : ''
     result = typed ? await verifyPin(storeId, typed) : { store: null, cajera: null, denied: true }
-    if (result.denied) return Response.json({ error: 'Código incorrecto' }, { status: 403 })
+    if (result.denied) return { error: Response.json({ error: 'Código incorrecto' }, { status: 403 }) }
   } else {
     result = await verifyPin(storeId, pin)
-    if (result.denied) return Response.json({ error: 'PIN incorrecto' }, { status: 401 })
+    if (result.denied) return { error: Response.json({ error: 'PIN incorrecto' }, { status: 401 }) }
   }
-  if (!result.store) return Response.json({ error: 'Tienda no encontrada' }, { status: 404 })
-  const actor = result.cajera
+  if (!result.store) return { error: Response.json({ error: 'Tienda no encontrada' }, { status: 404 }) }
+  return { actor: result.cajera }
+}
+
+// The float of a register already open (a store that was never closed has none yet)
+async function startCashFloat(req: Request, body: Record<string, unknown>) {
+  const { storeId, code, verifiedBy } = body as { storeId?: string; code?: unknown; verifiedBy?: string }
+  const amount = moneyOf(body.cash)
+  if (!storeId || typeof amount !== 'number') return Response.json({ error: 'Escribe el fondo de caja' }, { status: 400 })
+  const auth = await authorizeCashier(req, storeId, code)
+  if ('error' in auth) return auth.error
+  if (await openShiftOf(storeId)) return Response.json({ error: 'Ya hay un fondo de caja registrado' }, { status: 409 })
+  const who = auth.actor?.name || verifiedBy || 'Caja'
+  if (!(await startShift(storeId, who, amount, new Date().toISOString()))) return Response.json({ error: 'No se pudo guardar el fondo' }, { status: 500 })
+  return Response.json({ ok: true })
+}
+
+// Close or open the store by hand (e.g. when the register is closed for the day): while
+// closed, no new orders are taken. It takes a cashier's code, and whoever's code it is
+// stays with the setting (name and time) and is told to the owner. Opening takes the cash
+// float of the day, closing the cash counted in the register (float included).
+async function setStoreClosed(req: Request, body: Record<string, unknown>) {
+  const { storeId, closed, code, verifiedBy } = body as { storeId?: string; closed?: unknown; code?: unknown; verifiedBy?: string }
+  if (!storeId || typeof closed !== 'boolean') return Response.json({ error: 'Missing fields' }, { status: 400 })
+  const cash = moneyOf(body.cash)
+  if (cash === null) return Response.json({ error: 'El monto de efectivo no es válido' }, { status: 400 })
+
+  const auth = await authorizeCashier(req, storeId, code)
+  if ('error' in auth) return auth.error
+  const actor = auth.actor
 
   // read again right before writing so a setting changed meanwhile in the dashboard is kept
   const { data: row } = await supa.from('stores').select('checkout_settings').eq('id', storeId).maybeSingle()
@@ -266,6 +340,21 @@ async function setStoreClosed(req: Request, body: Record<string, unknown>) {
   const at = new Date().toISOString()
   // already in that state: nothing changes, nobody is told again, the first name stays
   if (!!cs.storeClosed === closed) return Response.json({ ok: true, closed, by: (cs.storeClosedBy as string | undefined) ?? who, at: (cs.storeClosedAt as string | undefined) ?? at })
+  // the cash first: if it can't be kept, the store stays as it is and the cashier tries again
+  let cashLine = ''
+  if (typeof cash === 'number') {
+    if (closed) {
+      const storeSince = !cs.storeClosed && typeof cs.storeClosedAt === 'string' ? cs.storeClosedAt : null
+      const ended = await endShift(storeId, who, cash, at, storeSince)
+      if (!ended) return Response.json({ error: 'No se pudo guardar el efectivo' }, { status: 500 })
+      const sign = ended.difference > 0 ? '+' : ended.difference < 0 ? '−' : ''
+      cashLine = ` · Efectivo contado $${cash.toFixed(2)} (esperado $${ended.expected.toFixed(2)}, diferencia ${sign}$${Math.abs(ended.difference).toFixed(2)})`
+    } else if (!(await startShift(storeId, who, cash, at))) {
+      return Response.json({ error: 'No se pudo guardar el fondo de caja' }, { status: 500 })
+    } else {
+      cashLine = ` · Fondo de caja $${cash.toFixed(2)}`
+    }
+  }
   const { error } = await supa.from('stores')
     .update({ checkout_settings: { ...cs, storeClosed: closed, storeClosedBy: who, storeClosedAt: at } })
     .eq('id', storeId)
@@ -273,7 +362,7 @@ async function setStoreClosed(req: Request, body: Record<string, unknown>) {
 
   // the owner's devices: "Tienda cerrada por María"
   const origin = new URL(req.url).origin
-  const text = `${closed ? 'Tienda cerrada' : 'Tienda abierta'} por ${who}`
+  const text = `${closed ? 'Tienda cerrada' : 'Tienda abierta'} por ${who}${cashLine}`
   after(async () => {
     const push = fetch(new URL('/api/push-owner', origin), {
       method: 'POST',
@@ -315,6 +404,7 @@ export async function POST(req: Request) {
   if (body.action === 'set_payment') return setPayment(req, body)
   if (body.action === 'cxc_collect') return collectCxc(req, body)
   if (body.action === 'set_store_closed') return setStoreClosed(req, body)
+  if (body.action === 'cash_start') return startCashFloat(req, body)
   if (body.action === 'set_note') return setNote(req, body)
 
   const { orderId, status, storeId, verifiedBy, source } = body

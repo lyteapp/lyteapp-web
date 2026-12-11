@@ -8,6 +8,7 @@ import './caja.css'
 import LyteLeafLoader from '../../components/LyteLeafLoader'
 import { salesSummary } from '../../lib/cxc'
 import StoreOpenControl from '../StoreOpenControl'
+import CashControl from './CashControl'
 import { getCurrencyInfo } from './payMethods'
 import { exportCajaPagos } from './exportPagos'
 
@@ -342,6 +343,9 @@ export default function CajaPage() {
 
         {/* Close the store so nothing arrives once Caja is closed */}
         {storeId && <StoreOpenControl storeId={storeId} compact />}
+
+        {/* The register's cash: float at the opening, count at the close */}
+        {storeId && <CashControl storeId={storeId} />}
 
         {/* ── Pagos de hoy ── */}
         <div className="cx-breakdown-section">

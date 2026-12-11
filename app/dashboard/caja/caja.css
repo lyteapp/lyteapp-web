@@ -600,3 +600,22 @@
   .cx-currency-grid { grid-template-columns: repeat(2, 1fr); }
   .cx-cierre-view { padding: 14px; gap: 14px; }
 }
+
+/* ── Control de efectivo (fondo de caja y conteo al cierre) ── */
+.cc-section { background: white; border-radius: var(--cx-radius); border: 1px solid var(--cx-line); padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.cc-sub, .cc-note, .cc-empty { font-size: 12.5px; color: var(--cx-ink-muted); line-height: 1.45; }
+.cc-open { padding: 10px 14px; border-radius: 12px; background: #DCFCE7; color: #166534; font-size: 13.5px; font-weight: 600; }
+.cc-list { display: flex; flex-direction: column; }
+.cc-row { display: grid; grid-template-columns: minmax(180px, 2.2fr) repeat(5, minmax(80px, 1fr)); gap: 10px; align-items: center; padding: 11px 4px; border-top: 1px solid var(--cx-line); font-size: 13.5px; }
+.cc-row--head { border-top: none; padding-top: 0; font-size: 10px; font-weight: 700; color: var(--cx-ink-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.cc-shift { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cc-shift small { font-size: 11.5px; color: var(--cx-ink-muted); }
+.cc-ok { color: #16A34A; font-weight: 800; }
+.cc-short { color: #DC2626; font-weight: 800; }
+.cc-over { color: #B45309; font-weight: 800; }
+@media (max-width: 760px) {
+  .cc-row--head { display: none; }
+  .cc-row { grid-template-columns: repeat(2, 1fr); }
+  .cc-row .cc-shift { grid-column: 1 / -1; }
+  .cc-row > span[data-l]::before { content: attr(data-l); display: block; font-size: 10px; font-weight: 700; color: var(--cx-ink-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+}

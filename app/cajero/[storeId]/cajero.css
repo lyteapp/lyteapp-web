@@ -593,6 +593,7 @@
 .cj-store-text b { font-weight: 800; }
 .cj-store-btn { border: none; border-radius: 8px; padding: 8px 14px; font-family: inherit; font-size: 13px; font-weight: 800; cursor: pointer; background: #0F172A; color: #fff; white-space: nowrap; }
 .cj-store-btn:disabled { opacity: 0.6; cursor: wait; }
+.cj-store-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .cj-store-btn--danger { background: #DC2626; }
 .cj-store-btn--ghost { background: transparent; color: inherit; border: 1.5px solid currentColor; }
 .cj-store-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useCallback, useRef } from 'react'
+import { useEffect, useLayoutEffect, useState, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { supabase } from '../../lib/supabase'
 import { useDashboardStore } from '../../lib/DashboardStoreProvider'
@@ -225,6 +225,28 @@ export default function PedidosPage() {
   const [copiedLockerUrl, setCopiedLockerUrl] = useState(false)
   const displayModeRef = useRef(false)
   const displayDateRef = useRef('')
+  // the kitchen display keeps the comanda being looked at where it is while others arrive, change or leave
+  const displayBodyRef = useRef<HTMLDivElement>(null)
+  const displayAnchor = useRef<{ id: string; top: number } | null>(null)
+  const rememberDisplayAnchor = useCallback(() => {
+    const body = displayBodyRef.current
+    if (!body || body.scrollTop <= 0) { displayAnchor.current = null; return }
+    const boxTop = body.getBoundingClientRect().top
+    for (const el of body.querySelectorAll<HTMLElement>('[data-oid]')) {
+      const r = el.getBoundingClientRect()
+      if (r.bottom > boxTop + 8) { displayAnchor.current = { id: el.dataset.oid!, top: r.top - boxTop }; return }
+    }
+    displayAnchor.current = null
+  }, [])
+  useLayoutEffect(() => {
+    const body = displayBodyRef.current
+    const a = displayAnchor.current
+    if (!body || !a) return
+    const el = body.querySelector<HTMLElement>(`[data-oid="${a.id}"]`)
+    if (!el) { displayAnchor.current = null; return }
+    const drift = el.getBoundingClientRect().top - body.getBoundingClientRect().top - a.top
+    if (Math.abs(drift) > 1) body.scrollTop += drift
+  })
   const bcChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null)
   // "Verificar pago": a Débito inmediato whose result the customer's screen never saw
   const [debitChecking, setDebitChecking] = useState<string | null>(null)
@@ -363,9 +385,9 @@ export default function PedidosPage() {
                 .from('order_items')
                 .select('product_name, quantity, subtotal, selected_options')
                 .eq('order_id', newOrder.id)
-              setDisplayOrders(prev => [
-                { ...newOrder, order_items: items ?? [] } as DisplayOrder,
+              setDisplayOrders(prev => prev.some(o => o.id === newOrder.id) ? prev : [
                 ...prev,
+                { ...newOrder, order_items: items ?? [] } as DisplayOrder,
               ])
             }
           }
@@ -790,8 +812,11 @@ export default function PedidosPage() {
           ) : displayOrders.length === 0 ? (
             <div className="pd-display-empty">Sin comandas activas</div>
           ) : (() => {
-            const inProgress = displayOrders.filter(o => ['pending', 'confirmed', 'processing'].includes(o.status))
-            const ready = displayOrders.filter(o => o.status === 'ready')
+            // oldest first, always: a new comanda goes to the end and the others keep their place
+            const byAge = (a: DisplayOrder, b: DisplayOrder) =>
+              new Date(a.created_at).getTime() - new Date(b.created_at).getTime() || (a.order_number ?? 0) - (b.order_number ?? 0)
+            const inProgress = displayOrders.filter(o => ['pending', 'confirmed', 'processing'].includes(o.status)).sort(byAge)
+            const ready = displayOrders.filter(o => o.status === 'ready').sort(byAge)
             const renderCard = (order: DisplayOrder) => {
               const timeStr = new Date(order.created_at).toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })
               const { label: elapsed, level: rawLevel } = elapsedLabel(order.created_at, now, warnMins, alertMins)
@@ -800,7 +825,7 @@ export default function PedidosPage() {
                 ? Math.round((new Date(order.ready_at).getTime() - new Date(order.created_at).getTime()) / 60_000)
                 : null
               return (
-                <div key={order.id} className={`pd-comanda pd-cs-${order.status} pd-comanda-${level}`}>
+                <div key={order.id} data-oid={order.id} className={`pd-comanda pd-cs-${order.status} pd-comanda-${level}`}>
                   <div className="pd-comanda-head">
                     <div className="pd-comanda-id">#{order.order_number ?? order.id.slice(0, 8).toUpperCase()}</div>
                     <div className="pd-comanda-time">{timeStr}</div>
@@ -901,7 +926,7 @@ export default function PedidosPage() {
               )
             }
             return (
-              <div className="pd-display-body">
+              <div className="pd-display-body" ref={displayBodyRef} onScroll={rememberDisplayAnchor}>
                 {inProgress.length > 0 && (
                   <div className="pd-display-section">
                     <div className="pd-display-section-title">En preparacion</div>

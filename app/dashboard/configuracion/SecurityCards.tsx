@@ -143,7 +143,7 @@ export function KitchenDisplayCard({ open, onToggle, storeId }: { open: boolean;
   async function save(e: React.FormEvent) {
     e.preventDefault()
     setError(''); setDone('')
-    if (key.trim().length < 6) { setError('La clave debe tener al menos 6 caracteres'); return }
+    if (!/^\d{6,10}$/.test(key.trim())) { setError('La clave son de 6 a 10 números (la cocina la toca en una pantalla de números)'); return }
     setBusy(true)
     try {
       const r = await call('PUT', { storeId, key: key.trim() })
@@ -176,7 +176,7 @@ export function KitchenDisplayCard({ open, onToggle, storeId }: { open: boolean;
       {open && (
         <div className="cf-card-body">
           <div style={{ fontSize: 13, color: '#475569', marginBottom: 14, lineHeight: 1.5 }}>
-            La cocina abre este enlace en su teléfono o tablet, escribe la clave una sola vez y ve las comandas con lo que eligió cada cliente. Puede avanzar los pedidos y manejar los casilleros. No ve teléfonos de clientes, totales ni cómo pagaron.
+            La cocina abre este enlace en su teléfono o tablet, toca la clave en una pantalla de números (sin teclado) una sola vez y ve las comandas con lo que eligió cada cliente. Puede avanzar los pedidos y manejar los casilleros. No ve teléfonos de clientes, totales ni cómo pagaron.
           </div>
 
           {configured === null ? <div style={{ fontSize: 13, color: '#94A3B8' }}>Cargando…</div> : (
@@ -198,8 +198,13 @@ export function KitchenDisplayCard({ open, onToggle, storeId }: { open: boolean;
 
               <form onSubmit={save}>
                 <div className="cf-group-label">{configured ? 'Cambiar la clave de la cocina' : 'Poner una clave'}</div>
-                <div className="cf-field">
-                  <input className="cf-input" type="text" autoComplete="off" value={key} onChange={e => setKey(e.target.value)} placeholder="Mínimo 6 caracteres" />
+                <div className="cf-field" style={{ display: 'flex', gap: 8 }}>
+                  <input className="cf-input" type="text" inputMode="numeric" autoComplete="off" maxLength={10} value={key}
+                    onChange={e => setKey(e.target.value.replace(/\D/g, ''))} placeholder="De 6 a 10 números" style={{ flex: 1 }} />
+                  <button type="button" className="cf-save-btn" style={{ marginTop: 0 }}
+                    onClick={() => setKey(String(crypto.getRandomValues(new Uint32Array(1))[0] % 900000 + 100000))}>
+                    Generar
+                  </button>
                 </div>
                 <div style={{ fontSize: 12, color: '#64748B', marginBottom: 10 }}>
                   {configured

@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { MAX_KEY_LENGTH, MIN_KEY_LENGTH, loadAccess, makeKeyHash } from '../../lib/displayAccess'
+import { MIN_KEY_LENGTH, loadAccess, makeKeyHash } from '../../lib/displayAccess'
 
 // The key staff use to open the mobile order display. Set from the
 // dashboard (Pedidos → Display móvil) by the store's owner only. The key
@@ -37,8 +37,10 @@ export async function PUT(req: Request) {
   if (!who) return json({ error: 'No autorizado' }, 403)
 
   const key = typeof body.key === 'string' ? body.key.trim() : ''
-  if (key.length < MIN_KEY_LENGTH) return json({ error: `La clave debe tener al menos ${MIN_KEY_LENGTH} caracteres` }, 400)
-  if (key.length > MAX_KEY_LENGTH) return json({ error: `La clave es demasiado larga (máximo ${MAX_KEY_LENGTH})` }, 400)
+  // typed on the display's number pad: digits only
+  if (!/^\d+$/.test(key)) return json({ error: 'La clave son solo números' }, 400)
+  if (key.length < MIN_KEY_LENGTH) return json({ error: `La clave debe tener al menos ${MIN_KEY_LENGTH} números` }, 400)
+  if (key.length > 10) return json({ error: 'La clave es demasiado larga (máximo 10 números)' }, 400)
 
   const existing = await loadAccess(who.supa, storeId)
   const row = {

@@ -172,9 +172,23 @@ export default function DisplayApp() {
     try { navigator.vibrate?.([200, 100, 200]) } catch { /* not supported */ }
   }, [orders])
 
-  async function login(e: React.FormEvent) {
-    e.preventDefault()
-    if (!keyInput.trim() || loggingIn) return
+  // the key is a number code, typed on the on-screen pad (a keyboard's digits work too)
+  const pressKey = useCallback((d: string) => { setKeyInput(k => (k + d).slice(0, 10)); setLoginError('') }, [])
+  const backKey = useCallback(() => { setKeyInput(k => k.slice(0, -1)); setLoginError('') }, [])
+  useEffect(() => {
+    if (token) return
+    const onKey = (e: KeyboardEvent) => {
+      if (/^\d$/.test(e.key)) pressKey(e.key)
+      else if (e.key === 'Backspace') backKey()
+      else if (e.key === 'Enter') document.querySelector<HTMLButtonElement>('.dp-key-go')?.click()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [token, pressKey, backKey])
+
+  async function login(e?: React.FormEvent) {
+    e?.preventDefault()
+    if (keyInput.length < 6 || loggingIn) return
     setLoggingIn(true); setLoginError('')
     try {
       const res = await fetch('/api/display', {
@@ -224,14 +238,22 @@ export default function DisplayApp() {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" width="30" height="30"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg>
           </div>
           <h1>Display de pedidos</h1>
-          <p>Escribe la clave que te dio el encargado</p>
-          <input
-            type="password" autoComplete="off" autoCorrect="off" spellCheck={false} autoCapitalize="none"
-            placeholder="Clave" value={keyInput} onChange={e => { setKeyInput(e.target.value); setLoginError('') }}
-          />
+          <p>Toca la clave que te dio el encargado</p>
+          <div className="dp-pin" aria-label={`${keyInput.length} números escritos`}>
+            {Array.from({ length: Math.max(6, keyInput.length) }, (_, i) => <span key={i} className={i < keyInput.length ? 'on' : ''} />)}
+          </div>
           {notice && <div className="dp-login-notice">{notice}</div>}
           {loginError && <div className="dp-login-error">{loginError}</div>}
-          <button type="submit" disabled={loggingIn || !keyInput.trim()}>{loggingIn ? 'Entrando...' : 'Entrar'}</button>
+          <div className="dp-keypad">
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(d => (
+              <button key={d} type="button" onClick={() => pressKey(d)}>{d}</button>
+            ))}
+            <button type="button" className="dp-key-back" aria-label="Borrar" onClick={backKey} disabled={!keyInput}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" width="24" height="24"><path d="M21 4H8l-7 8 7 8h13a2 2 0 002-2V6a2 2 0 00-2-2z" /><path d="M15 9l-4 6M11 9l4 6" /></svg>
+            </button>
+            <button type="button" onClick={() => pressKey('0')}>0</button>
+            <button type="submit" className="dp-key-go" disabled={loggingIn || keyInput.length < 6}>{loggingIn ? '...' : 'Entrar'}</button>
+          </div>
         </form>
       </div>
     )

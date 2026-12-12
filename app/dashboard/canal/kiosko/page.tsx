@@ -1,7 +1,8 @@
 'use client'
 
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { supabase } from '../../../lib/supabase'
+import { designSupabase as supabase, useDraftPreviewParam } from '../../../lib/designDraft'
+import DesignScheduleBar from '../DesignScheduleBar'
 import { useDashboardStore } from '../../../lib/DashboardStoreProvider'
 import UnsavedNotice, { stableJson } from '../UnsavedNotice'
 import { shrinkImage, hasTransparency } from '../../../lib/shrinkImage'
@@ -52,6 +53,7 @@ function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean
 
 export default function KioskPage() {
   const { storeId } = useDashboardStore()
+  const draftParam = useDraftPreviewParam(storeId)
   const [slug, setSlug] = useState('')
   const [baseConfig, setBaseConfig] = useState<Record<string, unknown>>({})
   const [config, setConfig] = useState<KioskConfig>(DEFAULTS)
@@ -210,6 +212,7 @@ export default function KioskPage() {
 
   return (
     <div className="cn-page" style={{ maxWidth: 'none' }}>
+      <DesignScheduleBar storeId={storeId} />
       <div className="cn-header">
         <div className="cn-title">Modo kiosko</div>
         <div className="cn-desc">Un diseño de pantalla completa para tablets: las categorías en grande abajo y los productos en tarjetas grandes. Tu página de inicio sigue saliendo primero.</div>
@@ -233,7 +236,7 @@ export default function KioskPage() {
                 <iframe
                   key={reloadKey}
                   ref={iframeRef}
-                  src={`/${slug}?preview=1&kiosko=1&_r=${reloadKey}`}
+                  src={`/${slug}?preview=1&kiosko=1&_r=${reloadKey}${draftParam}`}
                   title="Vista previa del modo kiosko"
                   style={{ width: dev.w, height: dev.h }}
                   onLoad={() => { sendDraft(); sendCat() }}

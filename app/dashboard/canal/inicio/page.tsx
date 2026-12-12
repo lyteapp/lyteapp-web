@@ -1,7 +1,8 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { supabase } from '../../../lib/supabase'
+import { designSupabase as supabase } from '../../../lib/designDraft'
+import DesignScheduleBar from '../DesignScheduleBar'
 import { useAuth } from '../../../lib/auth'
 import { useDashboardStore } from '../../../lib/DashboardStoreProvider'
 import { REVEAL_FONTS, revealFontStack, loadRevealFont } from '../../../lib/revealFonts'
@@ -920,6 +921,7 @@ export default function InicioPage() {
 
   return (
     <div className={`cn-page${phoneLayout ? ' cn-co-m' : ''}`} style={{ maxWidth: 'none' }} data-sec={mSec ?? 'none'}>
+      <DesignScheduleBar storeId={storeId} />
       <div className="cn-header">
         <div className="cn-title">Pagina de inicio</div>
         <div className="cn-desc">Una pantalla de bienvenida que se muestra antes de tu tienda, con un boton para entrar.</div>

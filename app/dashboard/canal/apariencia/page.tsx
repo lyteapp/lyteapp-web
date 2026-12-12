@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
-import { supabase } from '../../../lib/supabase'
+import { designSupabase as supabase } from '../../../lib/designDraft'
+import DesignScheduleBar from '../DesignScheduleBar'
 import { useDashboardStore } from '../../../lib/DashboardStoreProvider'
 import UnsavedNotice, { stableJson } from '../UnsavedNotice'
 import { queueStep, queueBackground, QUEUE_BG_DEFAULT } from '../../../lib/queueSteps'
@@ -1445,6 +1446,7 @@ export default function Apariencia() {
     const i = TR_SECTIONS.findIndex(x => x.key === mSec)
     return (
       <div className="cn-page cn-co-m cn-tr-m" data-sec={mSec ?? 'none'}>
+        <DesignScheduleBar storeId={storeId} floating />
         {unsavedNotice}
         <div className="cn-tr-preview-col">
           <div className="cn-co-stage" style={{ width: 310 * sc, height: frameH * sc }}>
@@ -1484,6 +1486,7 @@ export default function Apariencia() {
   // ── Desktop layout ────────────────────────────────────────────────────
   return (
     <div style={{ margin: '-28px -32px', display: 'flex', height: 'calc(100dvh - 56px)', overflow: 'hidden' }}>
+      <DesignScheduleBar storeId={storeId} floating />
       {unsavedNotice}
 
       {/* Preview canvas */}

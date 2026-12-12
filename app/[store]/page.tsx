@@ -6,6 +6,7 @@ import StoreShell from './StoreShell'
 import { resizedImg } from '../lib/storeImages'
 import { storeLoaderColor } from '../lib/storeTheme'
 import { isLightColor, poweredByColors } from '../lib/colorContrast'
+import { checkPreview } from '../lib/designPreview'
 import './store.css'
 
 export const dynamic = 'force-dynamic'
@@ -23,8 +24,18 @@ const supabaseService = createClient(
 
 const getStore = cache(async (slug: string) => {
   const { data } = await supabase.from('stores').select('*').eq('slug', slug).maybeSingle()
+  // a scheduled design that is due goes live with the first visit after its time
+  if (data?.design_publish_at && Date.parse(data.design_publish_at) <= Date.now()) {
+    const { data: done } = await supabaseService.rpc('publish_store_design', { p_store: data.id })
+    if (done) {
+      const { data: fresh } = await supabase.from('stores').select('*').eq('slug', slug).maybeSingle()
+      return fresh
+    }
+  }
   return data
 })
+
+const DESIGN_KEYS = ['template', 'brand_color', 'template_config', 'logo_url', 'banner_url']
 
 export async function generateMetadata({ params }: { params: Promise<{ store: string }> }) {
   const { store: slug } = await params
@@ -59,9 +70,16 @@ export default async function StorePage({ params, searchParams }: { params: Prom
   const { store: slug } = await params
   const query = await searchParams
 
-  const store = await getStore(slug)
+  let store = await getStore(slug)
 
   if (!store) notFound()
+
+  // The owner's preview of a scheduled design: the draft's changes over the store (token-checked)
+  if (typeof query.dt === 'string' && checkPreview(query.dt, store.id)) {
+    const { data: draft } = await supabaseService.from('store_design_drafts').select('patch').eq('store_id', store.id).maybeSingle()
+    const patch = (draft?.patch ?? {}) as Record<string, unknown>
+    store = { ...store, ...Object.fromEntries(DESIGN_KEYS.filter(k => k in patch).map(k => [k, patch[k]])) }
+  }
 
   const currency = (store.store_currency ?? 'USD') as string
   // Everything the store needs goes out in one parallel batch: each extra

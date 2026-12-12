@@ -3,7 +3,8 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
-import { supabase } from '../../../../lib/supabase'
+import { designSupabase as supabase, useDraftPreviewParam } from '../../../../lib/designDraft'
+import DesignScheduleBar from '../../DesignScheduleBar'
 import { useDashboardStore } from '../../../../lib/DashboardStoreProvider'
 import { fastStart } from '../../../../lib/faststart'
 import './editor.css'
@@ -406,6 +407,7 @@ export default function EditorPage() {
 function Editor({ keep, onDiscard }: { keep: EditorKeep; onDiscard: (keep: EditorKeep) => void }) {
   const router = useRouter()
   const { storeId: activeStoreId } = useDashboardStore()
+  const draftParam = useDraftPreviewParam(activeStoreId)
   const iframeRef = useRef<HTMLIFrameElement>(null)
 
   const [storeId, setStoreId]     = useState<string | null>(null)
@@ -2114,6 +2116,7 @@ function Editor({ keep, onDiscard }: { keep: EditorKeep; onDiscard: (keep: Edito
   return (
     <div className={`ed-app${activeTool ? ' ed-app-sheet-open' : ''}`}
       style={portraitPhone && activeTool && sheetH ? { '--ed-sheet-h': `${sheetH}px` } as React.CSSProperties : undefined}>
+      <DesignScheduleBar storeId={activeStoreId} floating />
 
       {/* ── CANVAS ──────────────────────────────────── */}
       <main className="ed-canvas">
@@ -2170,7 +2173,7 @@ function Editor({ keep, onDiscard }: { keep: EditorKeep; onDiscard: (keep: Edito
                   // without it, reloading the iframe (even via a full page
                   // refresh) could keep serving a cached response from
                   // before the latest save, showing stale content.
-                  src={`/${storeSlug}?preview=1&_r=${previewLoadId}-${iframeKey}`}
+                  src={`/${storeSlug}?preview=1&_r=${previewLoadId}-${iframeKey}${draftParam}`}
                   className="ed-preview-iframe"
                   title="Vista previa"
                   onLoad={() => applyPreview()}

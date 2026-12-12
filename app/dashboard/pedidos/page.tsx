@@ -777,6 +777,9 @@ export default function PedidosPage() {
             </svg>
             Display
           </button>
+          <a className="pd-display-btn" href="/dashboard/configuracion?section=display" title="Una pantalla para la cocina, con su propia clave">
+            Display cocina
+          </a>
         </div>
       </div>
 

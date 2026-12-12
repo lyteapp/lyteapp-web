@@ -9,6 +9,7 @@ import { DASHBOARD_THEMES, useDashboardTheme } from '../../lib/dashboardTheme'
 import './configuracion.css'
 import LyteLeafLoader from '../../components/LyteLeafLoader'
 import StoreOpenControl from '../StoreOpenControl'
+import { PasswordCard, KitchenDisplayCard } from './SecurityCards'
 
 // ── SECTION HEADER ─────────────────────────────────────────────
 function SectionHeader({ title, desc, open, onToggle, saved }: {
@@ -584,6 +585,9 @@ function ConfiguracionInner() {
       </div>
 
       <ThemeCard open={openSection === 'tema'} onToggle={() => toggleSection('tema')} />
+
+      <KitchenDisplayCard open={openSection === 'display'} onToggle={() => toggleSection('display')} storeId={storeId} />
+      <PasswordCard open={openSection === 'seguridad'} onToggle={() => toggleSection('seguridad')} />
 
     </div>
   )

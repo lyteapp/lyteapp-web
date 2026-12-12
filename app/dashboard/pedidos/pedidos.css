@@ -271,6 +271,7 @@
   flex-shrink: 0;
 }
 .pd-display-btn:hover { background: #1E293B; }
+a.pd-display-btn { text-decoration: none; }
 
 .pd-timer-settings-btn {
   display: inline-flex; align-items: center; justify-content: center;

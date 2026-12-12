@@ -212,7 +212,6 @@ export default function KioskPage() {
 
   return (
     <div className="cn-page" style={{ maxWidth: 'none' }}>
-      <DesignScheduleBar storeId={storeId} />
       <div className="cn-header">
         <div className="cn-title">Modo kiosko</div>
         <div className="cn-desc">Un diseño de pantalla completa para tablets: las categorías en grande abajo y los productos en tarjetas grandes. Tu página de inicio sigue saliendo primero.</div>
@@ -229,6 +228,7 @@ export default function KioskPage() {
                 {DEVICES[o].label}
               </button>
             ))}
+            <DesignScheduleBar storeId={storeId} variant="inline" />
           </div>
           <div className="cn-kiosk-stage" style={{ width: (dev.w + 24) * fit, height: (dev.h + 24) * fit }}>
             <div className="cn-kiosk-tablet" style={{ width: dev.w + 24, height: dev.h + 24, transform: `scale(${fit})` }}>

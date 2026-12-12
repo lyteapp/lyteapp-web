@@ -2116,10 +2116,9 @@ function Editor({ keep, onDiscard }: { keep: EditorKeep; onDiscard: (keep: Edito
   return (
     <div className={`ed-app${activeTool ? ' ed-app-sheet-open' : ''}`}
       style={portraitPhone && activeTool && sheetH ? { '--ed-sheet-h': `${sheetH}px` } as React.CSSProperties : undefined}>
-      <DesignScheduleBar storeId={activeStoreId} floating />
-
       {/* ── CANVAS ──────────────────────────────────── */}
       <main className="ed-canvas">
+        <DesignScheduleBar storeId={activeStoreId} variant="corner" />
         <div className="ed-canvas-scroll">
           <div className="ed-device-switch">
             {([

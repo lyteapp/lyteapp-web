@@ -1446,7 +1446,7 @@ export default function Apariencia() {
     const i = TR_SECTIONS.findIndex(x => x.key === mSec)
     return (
       <div className="cn-page cn-co-m cn-tr-m" data-sec={mSec ?? 'none'}>
-        <DesignScheduleBar storeId={storeId} floating />
+        <DesignScheduleBar storeId={storeId} variant="fixed" />
         {unsavedNotice}
         <div className="cn-tr-preview-col">
           <div className="cn-co-stage" style={{ width: 310 * sc, height: frameH * sc }}>
@@ -1486,7 +1486,6 @@ export default function Apariencia() {
   // ── Desktop layout ────────────────────────────────────────────────────
   return (
     <div style={{ margin: '-28px -32px', display: 'flex', height: 'calc(100dvh - 56px)', overflow: 'hidden' }}>
-      <DesignScheduleBar storeId={storeId} floating />
       {unsavedNotice}
 
       {/* Preview canvas */}
@@ -1501,6 +1500,7 @@ export default function Apariencia() {
         overflow: 'hidden',
         position: 'relative',
       }}>
+        <DesignScheduleBar storeId={storeId} variant="corner" />
         <div style={{ position: 'absolute', top: 20, left: 24, fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.25)', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
           Vista previa
         </div>

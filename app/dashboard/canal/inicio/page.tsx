@@ -921,7 +921,6 @@ export default function InicioPage() {
 
   return (
     <div className={`cn-page${phoneLayout ? ' cn-co-m' : ''}`} style={{ maxWidth: 'none' }} data-sec={mSec ?? 'none'}>
-      <DesignScheduleBar storeId={storeId} />
       <div className="cn-header">
         <div className="cn-title">Pagina de inicio</div>
         <div className="cn-desc">Una pantalla de bienvenida que se muestra antes de tu tienda, con un boton para entrar.</div>
@@ -952,6 +951,7 @@ export default function InicioPage() {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{d.icon}</svg>
               </button>
             ))}
+            <DesignScheduleBar storeId={storeId} variant="inline" />
           </div>
 
           {(config.transition === 'reveal' || config.askServiceType || config.collectCustomerData) && (

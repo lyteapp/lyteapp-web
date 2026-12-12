@@ -1,36 +1,42 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
+import '../../dashboard/pedidos/pedidos.css'
 import './display.css'
+
+// The kitchen's own display (/display/<store>): the same screen as Pedidos → Display, without any
+// money, opened with a number key instead of an administrator account.
 
 type SelectedOptions = {
   variables?: Record<string, string[] | string>
   color?: string
-  additionals?: { name: string; price: number }[]
+  additionals?: { name: string }[]
   notes?: string
   promo?: string
 }
 type Item = { product_name: string; quantity: number; selected_options?: SelectedOptions | null }
 type Order = {
   id: string; order_number: number | null; status: string; created_at: string; ready_at: string | null
-  delivery_type: string | null; service_type: string | null; customer_name: string; customer_notes: string | null
-  locker_number: number | null; locker_notified_at: string | null
+  delivery_type: string | null; service_type: string | null; customer_name: string; customer_phone: string | null
+  customer_notes: string | null; locker_number: number | null; items_modified_at: string | null
   /** the payment hasn't been collected yet: it can't move on */
   waiting: 'caja' | 'debito' | null
   items: Item[]
 }
-type StoreInfo = { name: string; logoUrl: string | null; accentColor: string; lockerCount: number }
+type StoreInfo = { name: string }
 
 const TOKEN_KEY = (id: string) => `display-token-${id}`
 const POLL_MS = 5000
-const ANNOUNCE_WINDOW_MS = 10000
-const NEXT: Record<string, { to: string; label: string }> = {
-  pending: { to: 'confirmed', label: 'Marcar recibido' },
-  confirmed: { to: 'processing', label: 'En proceso' },
-  processing: { to: 'ready', label: 'Marcar listo' },
+const DISPLAY_STATUS: Record<string, string> = {
+  pending: 'Pendiente', confirmed: 'Confirmado', processing: 'En proceso', ready: 'Listo',
 }
-const first = (name: string) => name.trim().split(/\s+/)[0] || name
+const NEXT: Record<string, { to: string; label: string; cls: string }> = {
+  pending: { to: 'confirmed', label: 'Marcar recibido', cls: 'confirm' },
+  confirmed: { to: 'processing', label: 'En proceso', cls: 'process' },
+  processing: { to: 'ready', label: 'Marcar listo', cls: 'ready' },
+}
+const readNumber = (key: string, fallback: number) => { try { return Number(localStorage.getItem(key) ?? fallback) || fallback } catch { return fallback } }
 
 // A short two-note chime made on the spot (no sound file)
 function chime(ctx: AudioContext) {
@@ -46,27 +52,19 @@ function chime(ctx: AudioContext) {
   })
 }
 
-function elapsed(createdAt: string, nowMs: number, warn: number, alert: number) {
+function elapsedLabel(createdAt: string, nowMs: number, warnMins: number, alertMins: number): { label: string; level: 'ok' | 'warn' | 'alert' } {
   const mins = Math.max(0, Math.floor((nowMs - new Date(createdAt).getTime()) / 60_000))
   const label = mins < 1 ? '< 1 min' : mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)}h ${mins % 60}m`
-  return { label, level: mins >= alert ? 'alert' : mins >= warn ? 'warn' : 'ok' }
+  return { label, level: mins >= alertMins ? 'alert' : mins >= warnMins ? 'warn' : 'ok' }
 }
 
-function Options({ opts }: { opts?: SelectedOptions | null }) {
-  if (!opts) return null
-  const groups = Object.entries(opts.variables ?? {})
-    .map(([k, v]) => [k, (Array.isArray(v) ? v : [v]).filter(Boolean)] as const)
-    .filter(([, vals]) => vals.length > 0)
-  if (!groups.length && !opts.color && !opts.additionals?.length && !opts.notes) return null
-  return (
-    <div className="dp-opts">
-      {groups.map(([k, vals]) => <div key={k} className="dp-opt"><span className="dp-opt-k">{k}</span>{vals.join(' · ')}</div>)}
-      {opts.color && <div className="dp-opt"><span className="dp-opt-k">Color</span>{opts.color}</div>}
-      {!!opts.additionals?.length && <div className="dp-opt"><span className="dp-opt-k">Extras</span>{opts.additionals.map(a => `+ ${a.name}`).join(' · ')}</div>}
-      {opts.notes && <div className="dp-opt dp-opt-note">{opts.notes}</div>}
-    </div>
-  )
+function ServiceTag({ type, big }: { type?: string | null; big?: boolean }) {
+  if (type !== 'dine_in' && type !== 'takeout') return null
+  return <div className={`pd-service ${type}${big ? ' big' : ''}`}>{type === 'dine_in' ? 'Comer aquí' : 'Para llevar'}</div>
 }
+
+const ARROW = <svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16"><path fillRule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clipRule="evenodd" /></svg>
+const CHECK = <svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16"><path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" /></svg>
 
 export default function DisplayApp() {
   const storeId = useParams().storeId as string
@@ -77,7 +75,6 @@ export default function DisplayApp() {
   const [orders, setOrders] = useState<Order[]>([])
   const [loaded, setLoaded] = useState(false)
   const [offline, setOffline] = useState(false)
-  const [tab, setTab] = useState<'comandas' | 'casilleros'>('comandas')
   const [notice, setNotice] = useState('')
   const [toast, setToast] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
@@ -87,20 +84,24 @@ export default function DisplayApp() {
   const [loginError, setLoginError] = useState('')
   const [loggingIn, setLoggingIn] = useState(false)
 
-  // lockers
-  const [pickId, setPickId] = useState<string | null>(null)
-  const [openLocker, setOpenLocker] = useState<string | null>(null)
-  const [sentAt, setSentAt] = useState<Record<string, number>>({})
   const [clock, setClock] = useState(() => Date.now())
-  // how far this phone's clock is from the server's (card timers use the server's)
+  // how far this screen's clock is from the server's (card timers use the server's)
   const [offset, setOffset] = useState(0)
+
+  // the same text size and timer colors as the Pedidos display, remembered on this screen
+  const [kScale, setKScale] = useState(() => { const v = readNumber('lyte-kitchen-scale', 1); return v >= 0.8 && v <= 1.8 ? v : 1 })
+  const bumpKScale = (d: number) => setKScale(prev => {
+    const next = Math.round(Math.min(1.8, Math.max(0.8, prev + d)) * 10) / 10
+    try { localStorage.setItem('lyte-kitchen-scale', String(next)) } catch { /* private mode */ }
+    return next
+  })
+  const warnMins = readNumber('pd-warn-mins', 10)
+  const alertMins = readNumber('pd-alert-mins', 20)
 
   // sound: browsers only allow it after a touch
   const audioRef = useRef<AudioContext | null>(null)
   const [soundOn, setSoundOn] = useState(false)
   const seen = useRef<Set<string> | null>(null)
-
-  const warnMins = 10, alertMins = 20
   const nowMs = clock + offset
 
   const showToast = useCallback((msg: string) => {
@@ -119,7 +120,8 @@ export default function DisplayApp() {
     const tok = tokenRef.current
     if (!tok) return
     try {
-      const res = await fetch(`/api/display?storeId=${storeId}`, { headers: { 'x-display-token': tok }, cache: 'no-store' })
+      const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0)
+      const res = await fetch(`/api/display?storeId=${storeId}&since=${encodeURIComponent(dayStart.toISOString())}`, { headers: { 'x-display-token': tok }, cache: 'no-store' })
       if (res.status === 401) { signOut('La sesión venció o cambiaron la clave. Entra de nuevo.'); return }
       if (!res.ok) throw new Error('bad')
       const data = await res.json()
@@ -172,6 +174,29 @@ export default function DisplayApp() {
     try { navigator.vibrate?.([200, 100, 200]) } catch { /* not supported */ }
   }, [orders])
 
+  // the comanda being looked at stays where it is while others arrive, change or leave
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const anchor = useRef<{ id: string; top: number } | null>(null)
+  const rememberAnchor = useCallback(() => {
+    const body = bodyRef.current
+    if (!body || body.scrollTop <= 0) { anchor.current = null; return }
+    const boxTop = body.getBoundingClientRect().top
+    for (const el of body.querySelectorAll<HTMLElement>('[data-oid]')) {
+      const r = el.getBoundingClientRect()
+      if (r.bottom > boxTop + 8) { anchor.current = { id: el.dataset.oid!, top: r.top - boxTop }; return }
+    }
+    anchor.current = null
+  }, [])
+  useLayoutEffect(() => {
+    const body = bodyRef.current
+    const a = anchor.current
+    if (!body || !a) return
+    const el = body.querySelector<HTMLElement>(`[data-oid="${a.id}"]`)
+    if (!el) { anchor.current = null; return }
+    const drift = el.getBoundingClientRect().top - body.getBoundingClientRect().top - a.top
+    if (Math.abs(drift) > 1) body.scrollTop += drift
+  })
+
   // the key is a number code, typed on the on-screen pad (a keyboard's digits work too)
   const pressKey = useCallback((d: string) => { setKeyInput(k => (k + d).slice(0, 10)); setLoginError('') }, [])
   const backKey = useCallback(() => { setKeyInput(k => k.slice(0, -1)); setLoginError('') }, [])
@@ -208,22 +233,20 @@ export default function DisplayApp() {
   }
 
   // one action on the server; on a conflict (someone else moved it) just refresh
-  async function act(body: Record<string, unknown>, key: string): Promise<boolean> {
-    if (busy) return false
-    setBusy(key)
+  async function move(orderId: string, to: string) {
+    if (busy) return
+    setBusy(orderId)
     try {
       const res = await fetch('/api/display', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'x-display-token': tokenRef.current ?? '' },
-        body: JSON.stringify({ ...body, storeId }), cache: 'no-store',
+        body: JSON.stringify({ action: 'status', orderId, status: to, storeId }), cache: 'no-store',
       })
       const data = await res.json().catch(() => ({}))
-      if (res.status === 401) { signOut('La sesión venció o cambiaron la clave. Entra de nuevo.'); return false }
-      if (!res.ok) { showToast(data.error ?? 'No se pudo hacer el cambio'); refresh(); return false }
+      if (res.status === 401) { signOut('La sesión venció o cambiaron la clave. Entra de nuevo.'); return }
+      if (!res.ok) showToast(data.error ?? 'No se pudo hacer el cambio')
       await refresh()
-      return true
     } catch {
       showToast('Sin conexión. Inténtalo de nuevo.')
-      return false
     } finally {
       setBusy(null)
     }
@@ -263,145 +286,134 @@ export default function DisplayApp() {
     return <div className="dp-login"><div className="dp-spinner" />{offline && <div className="dp-offline-note">Sin conexión. Reintentando…</div>}</div>
   }
 
-  // ── the board ──
-  const prep = orders.filter(o => o.status !== 'ready')
-  const ready = orders.filter(o => o.status === 'ready')
-  const hasLockers = store.lockerCount > 0
-  const unplaced = ready.filter(o => o.locker_number == null)
-  const byLocker = new Map(ready.filter(o => o.locker_number != null).map(o => [o.locker_number, o]))
-  const picked = unplaced.find(o => o.id === pickId) ?? null
-  const lockerOrder = openLocker ? (orders.find(o => o.id === openLocker) ?? null) : null
-  const announcedAt = lockerOrder
-    ? Math.max(sentAt[lockerOrder.id] ?? 0, lockerOrder.locker_notified_at ? new Date(lockerOrder.locker_notified_at).getTime() : 0)
-    : 0
-  const announcingLeft = Math.max(0, announcedAt + ANNOUNCE_WINDOW_MS - nowMs)
+  // ── the board: the Pedidos display, without the money ──
+  // oldest first, always: a new comanda goes to the end and the others keep their place
+  const byAge = (a: Order, b: Order) =>
+    new Date(a.created_at).getTime() - new Date(b.created_at).getTime() || (a.order_number ?? 0) - (b.order_number ?? 0)
+  const inProgress = orders.filter(o => o.status !== 'ready').sort(byAge)
+  const ready = orders.filter(o => o.status === 'ready').sort(byAge)
 
-  const card = (o: Order) => {
-    const next = NEXT[o.status]
-    const t = elapsed(o.created_at, nowMs, warnMins, alertMins)
+  const renderCard = (order: Order) => {
+    const timeStr = new Date(order.created_at).toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })
+    const { label: elapsed, level: rawLevel } = elapsedLabel(order.created_at, nowMs, warnMins, alertMins)
+    const level = order.status === 'ready' ? 'ok' : rawLevel
+    const kitchenMins = order.status === 'ready' && order.ready_at
+      ? Math.round((new Date(order.ready_at).getTime() - new Date(order.created_at).getTime()) / 60_000)
+      : null
+    const next = NEXT[order.status]
     return (
-      <div key={o.id} className={`dp-card dp-s-${o.status}${o.waiting ? ' dp-waiting' : ''}`}>
-        <div className="dp-card-head">
-          <span className="dp-num">#{o.order_number ?? o.id.slice(0, 4).toUpperCase()}</span>
-          <span className={`dp-time dp-t-${o.status === 'ready' ? 'ok' : t.level}`}>{t.label}</span>
-          <span className="dp-status">{o.status === 'pending' ? 'Nuevo' : o.status === 'confirmed' ? 'Recibido' : o.status === 'processing' ? 'En proceso' : 'Listo'}</span>
+      <div key={order.id} data-oid={order.id} className={`pd-comanda pd-cs-${order.status} pd-comanda-${level}`}>
+        <div className="pd-comanda-head">
+          <div className="pd-comanda-id">#{order.order_number ?? order.id.slice(0, 8).toUpperCase()}</div>
+          <div className="pd-comanda-time">{timeStr}</div>
+          {kitchenMins !== null
+            ? <span className="pd-comanda-elapsed pd-elapsed-ok pd-kitchen-time">Cocina: {kitchenMins} min</span>
+            : <span className={`pd-comanda-elapsed pd-elapsed-${level}`}>{elapsed}</span>}
+          <span className="pd-comanda-badge">
+            {DISPLAY_STATUS[order.status] ?? order.status}{order.locker_number != null ? ` · Casillero ${order.locker_number}` : ''}
+          </span>
+          {order.items_modified_at && <span className="pd-comanda-mod">MODIFICADO</span>}
         </div>
-        <div className="dp-who">
-          <strong>{o.customer_name}</strong>
-          {o.service_type === 'dine_in' && <span className="dp-tag dp-tag-dine">Comer aquí</span>}
-          {o.service_type === 'takeout' && <span className="dp-tag dp-tag-take">Para llevar</span>}
-          {o.delivery_type === 'delivery' && <span className="dp-tag dp-tag-del">Delivery</span>}
+        <div className="pd-comanda-customer">
+          <ServiceTag type={order.service_type} big />
+          <div className="pd-comanda-name">{order.customer_name}</div>
+          {order.customer_phone && <div className="pd-comanda-phone">{order.customer_phone}</div>}
         </div>
-        <div className="dp-items">
-          {o.items.map((it, i) => (
-            <div key={i} className="dp-item">
-              <span className="dp-qty">{it.quantity}x</span>
-              <div className="dp-item-body"><div className="dp-pname">{it.product_name}{it.selected_options?.promo && <span className="dp-tag dp-tag-del" style={{ marginLeft: 8 }}>2x1 gratis</span>}</div><Options opts={it.selected_options} /></div>
-            </div>
-          ))}
-          {o.items.length === 0 && <div className="dp-none">Sin productos registrados</div>}
+        <div className="pd-comanda-items">
+          {order.items.map((item, i) => {
+            const opts = item.selected_options
+            return (
+              <div key={i} className="pd-comanda-item">
+                <span className="pd-comanda-qty">{item.quantity}x</span>
+                <div className="pd-comanda-item-body">
+                  <div className="pd-comanda-item-row">
+                    <span className="pd-comanda-pname">{item.product_name}{opts?.promo && <span className="pd-promo-tag">2x1 gratis</span>}</span>
+                  </div>
+                  {opts && (
+                    <div className="pd-k-opts">
+                      {opts.variables && Object.entries(opts.variables).map(([k, v], idx) => {
+                        const values = (Array.isArray(v) ? v : [v]).filter(Boolean)
+                        if (!values.length) return null
+                        return (
+                          <div key={k} className={`pd-k-opt pd-k-c${idx % 6}`}>
+                            <span className="pd-k-label">{k}</span>
+                            <span className="pd-k-vals">{values.map((x, j) => <span key={j} className="pd-k-val">{x}</span>)}</span>
+                          </div>
+                        )
+                      })}
+                      {opts.color && (
+                        <div className={`pd-k-opt pd-k-c${Object.keys(opts.variables ?? {}).length % 6}`}>
+                          <span className="pd-k-label">Color</span>
+                          <span className="pd-k-vals"><span className="pd-k-val">{opts.color}</span></span>
+                        </div>
+                      )}
+                      {!!opts.additionals?.length && (
+                        <div className="pd-k-opt pd-k-add">
+                          <span className="pd-k-label">Extras</span>
+                          <span className="pd-k-vals">{opts.additionals.map((a, j) => <span key={j} className="pd-k-val">+ {a.name}</span>)}</span>
+                        </div>
+                      )}
+                      {opts.notes && <div className="pd-k-note">{opts.notes}</div>}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+          {order.items.length === 0 && <div className="pd-comanda-notes">Sin productos registrados</div>}
         </div>
-        {o.customer_notes && <div className="dp-notes">{o.customer_notes}</div>}
-        {o.waiting && (
-          <div className="dp-wait">{o.waiting === 'debito' ? 'Esperando el pago por Débito inmediato' : 'Esperando que Caja cobre este pedido'}</div>
-        )}
-        {o.status === 'ready' && (
-          <div className="dp-ready-line">
-            {o.locker_number != null ? `En el casillero ${o.locker_number}` : hasLockers ? 'Sin casillero todavía' : o.delivery_type === 'delivery' ? 'Esperando al repartidor' : 'Listo para entregar'}
-          </div>
-        )}
-        {next && !o.waiting && (
-          <button className={`dp-action dp-a-${o.status}`} disabled={!!busy} onClick={() => act({ action: 'status', orderId: o.id, status: next.to }, o.id)}>
-            {busy === o.id ? '...' : next.label}
-          </button>
-        )}
+        {order.customer_notes && <div className="pd-comanda-notes">{order.customer_notes}</div>}
+        <div className="pd-comanda-actions">
+          {order.waiting && (
+            <div className="pd-wait-pay">{order.waiting === 'debito' ? 'Esperando Débito inmediato · se confirma cuando el banco apruebe' : 'Esperando pago en caja · se confirma al cobrar'}</div>
+          )}
+          {next && !order.waiting && (
+            <button className={`pd-comanda-btn ${next.cls}`} disabled={busy === order.id} onClick={() => move(order.id, next.to)}>
+              {busy === order.id ? '...' : (<>{next.label} {next.cls === 'ready' ? CHECK : ARROW}</>)}
+            </button>
+          )}
+        </div>
       </div>
     )
   }
 
   return (
-    <div className="dp-root" style={{ ['--dp-accent' as string]: store.accentColor }}>
-      <header className="dp-header">
-        <div className="dp-brand">
-          {store.logoUrl ? <img src={store.logoUrl} alt="" className="dp-logo" /> : <div className="dp-logo dp-logo-fb">{store.name.slice(0, 2).toUpperCase()}</div>}
-          <div className="dp-brand-name">{store.name}</div>
+    <div className="pd-display" style={{ '--k': kScale } as React.CSSProperties}>
+      <div className="pd-display-header">
+        <div className="pd-display-title">
+          Comandas
+          {orders.length > 0 && <span className="pd-display-count">{orders.length}</span>}
         </div>
-        <button className="dp-out" onClick={() => signOut('')} aria-label="Salir">Salir</button>
-      </header>
-
-      {hasLockers && (
-        <nav className="dp-tabs">
-          <button className={tab === 'comandas' ? 'on' : ''} onClick={() => setTab('comandas')}>Comandas{prep.length > 0 && <b>{prep.length}</b>}</button>
-          <button className={tab === 'casilleros' ? 'on' : ''} onClick={() => setTab('casilleros')}>Casilleros{unplaced.length > 0 && <b className="dp-b-alert">{unplaced.length}</b>}</button>
-        </nav>
-      )}
-
-      {offline && <div className="dp-banner dp-banner-off">Sin conexión · mostrando lo último que llegó</div>}
-      {!soundOn && <div className="dp-banner dp-banner-sound">Toca la pantalla para activar el sonido de pedidos nuevos</div>}
-
-      <main className="dp-main">
-        {(tab === 'comandas' || !hasLockers) ? (
-          <>
-            {prep.length === 0 && ready.length === 0 && <div className="dp-empty">Sin comandas activas</div>}
-            {prep.length > 0 && <><div className="dp-section">En preparación · {prep.length}</div>{prep.map(card)}</>}
-            {ready.length > 0 && <><div className="dp-section dp-section-ready">Listos · {ready.length}</div>{ready.map(card)}</>}
-          </>
-        ) : (
-          <div className="dp-lockers">
-            <div className="dp-lockers-hint">
-              {picked ? `Elige el casillero para ${first(picked.customer_name)}` : unplaced.length ? 'Toca un pedido listo y luego su casillero' : 'No hay pedidos listos sin casillero'}
-            </div>
-            {unplaced.length > 0 && (
-              <div className="dp-chips">
-                {unplaced.map(o => (
-                  <button key={o.id} className={`dp-chip${pickId === o.id ? ' on' : ''}`} onClick={() => setPickId(p => (p === o.id ? null : o.id))}>
-                    {first(o.customer_name)}{o.order_number != null && <span>#{o.order_number}</span>}
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="dp-grid">
-              {Array.from({ length: store.lockerCount }, (_, i) => i + 1).map(n => {
-                const occ = byLocker.get(n)
-                const free = !occ && !!picked
-                return (
-                  <button key={n} className={`dp-locker${occ ? ' occ' : ''}${free ? ' free' : ''}`} disabled={!occ && !free}
-                    onClick={async () => {
-                      if (occ) { setOpenLocker(occ.id); return }
-                      if (picked && await act({ action: 'assign', orderId: picked.id, lockerNumber: n }, `locker-${n}`)) setPickId(null)
-                    }}>
-                    <span className="dp-locker-n">{n}</span>
-                    <span className="dp-locker-who">{occ ? first(occ.customer_name) : free ? 'Tocar' : 'Libre'}</span>
-                  </button>
-                )
-              })}
-            </div>
+        <div className="pd-display-tools">
+          <div className="pd-k-size" aria-label="Tamaño del texto">
+            <button type="button" onClick={() => bumpKScale(-0.1)} disabled={kScale <= 0.8} aria-label="Letra más pequeña">A−</button>
+            <button type="button" onClick={() => bumpKScale(0.1)} disabled={kScale >= 1.8} aria-label="Letra más grande">A+</button>
           </div>
-        )}
-      </main>
-
-      {lockerOrder && (
-        <div className="dp-modal" onClick={() => !busy && setOpenLocker(null)}>
-          <div className="dp-modal-card" onClick={e => e.stopPropagation()}>
-            <div className="dp-modal-title">Casillero {lockerOrder.locker_number}</div>
-            <div className="dp-modal-sub">Pedido de <strong>{lockerOrder.customer_name}</strong>{lockerOrder.order_number != null ? ` #${lockerOrder.order_number}` : ''}</div>
-            <button className="dp-modal-btn dp-renotify" disabled={!!busy || announcingLeft > 0}
-              onClick={async () => { const at = Date.now(); if (await act({ action: 'notify', orderId: lockerOrder.id }, 'notify')) { setSentAt(m => ({ ...m, [lockerOrder.id]: at })); setClock(at) } }}>
-              {announcingLeft > 0 ? `Anunciando… ${Math.ceil(announcingLeft / 1000)} s` : 'Volver a anunciar'}
-            </button>
-            <div className="dp-modal-ask">¿Ya retiró su pedido?</div>
-            <div className="dp-modal-row">
-              <button className="dp-modal-btn dp-cancel" disabled={!!busy} onClick={() => setOpenLocker(null)}>Cancelar</button>
-              <button className="dp-modal-btn dp-confirm" disabled={!!busy}
-                onClick={async () => { if (await act({ action: 'release', orderId: lockerOrder.id }, 'release')) setOpenLocker(null) }}>
-                {busy === 'release' ? '...' : 'Confirmar retiro'}
-              </button>
+          <button className="pd-display-close" onClick={() => signOut('')}>Salir</button>
+        </div>
+      </div>
+      {offline && <div style={{ background: '#7F1D1D', color: '#FECACA', textAlign: 'center', fontSize: 13, fontWeight: 600, padding: '6px 12px' }}>Sin conexión · mostrando lo último que llegó</div>}
+      {/* fixed, so it going away on the first touch doesn't move the buttons under the finger */}
+      {!soundOn && <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 250, pointerEvents: 'none', background: 'rgba(30,41,59,0.95)', color: '#CBD5E1', textAlign: 'center', fontSize: 13, fontWeight: 600, padding: '8px 12px' }}>Toca la pantalla para activar el sonido de pedidos nuevos</div>}
+      {orders.length === 0 ? (
+        <div className="pd-display-empty">Sin comandas activas</div>
+      ) : (
+        <div className="pd-display-body" ref={bodyRef} onScroll={rememberAnchor}>
+          {inProgress.length > 0 && (
+            <div className="pd-display-section">
+              <div className="pd-display-section-title">En preparacion</div>
+              <div className="pd-display-grid">{inProgress.map(renderCard)}</div>
             </div>
-          </div>
+          )}
+          {ready.length > 0 && (
+            <div className="pd-display-section pd-display-section--ready">
+              <div className="pd-display-section-title">Listos</div>
+              <div className="pd-display-grid">{ready.map(renderCard)}</div>
+            </div>
+          )}
         </div>
       )}
-
-      {toast && <div className="dp-toast" role="status">{toast}</div>}
+      {toast && <div role="status" style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', background: '#0F172A', color: '#fff', padding: '10px 18px', borderRadius: 12, fontSize: 14, fontWeight: 600, border: '1px solid rgba(255,255,255,0.15)', zIndex: 300 }}>{toast}</div>}
     </div>
   )
 }

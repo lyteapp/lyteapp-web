@@ -7,8 +7,8 @@ import { checkToken, loginWithKey } from '../../lib/displayAccess'
 // customer chose) plus the lockers, and can move orders along and manage the
 // lockers. Every call but the sign-in carries the token that sign-in gave.
 //
-// Deliberately NOT sent to the phone: customer phone numbers, totals and
-// anything about how the order was paid (staff on the line don't need them).
+// Deliberately NOT sent to the phone: totals, prices and anything about how the order was
+// paid (the display shows what the Pedidos display shows, without the money).
 
 export const dynamic = 'force-dynamic'
 
@@ -44,7 +44,18 @@ function waitingFor(o: { status: string; payment_method: string | null; payment_
   return null
 }
 
-const ORDER_COLUMNS = 'id, order_number, status, created_at, ready_at, delivery_type, service_type, customer_name, customer_notes, locker_number, locker_notified_at, payment_method, payment_status, cash_call_at'
+const ORDER_COLUMNS = 'id, order_number, status, created_at, ready_at, delivery_type, service_type, customer_name, customer_phone, customer_notes, locker_number, locker_notified_at, items_modified_at, payment_method, payment_status, cash_call_at'
+
+type Options = { variables?: unknown; color?: unknown; additionals?: { name?: unknown }[]; notes?: unknown; promo?: unknown }
+// what the customer picked, without a single price (the extras keep only their name)
+function withoutPrices(raw: unknown) {
+  if (!raw || typeof raw !== 'object') return null
+  const o = raw as Options
+  return {
+    variables: o.variables, color: o.color, notes: o.notes, promo: o.promo,
+    additionals: Array.isArray(o.additionals) ? o.additionals.map(a => ({ name: a?.name })) : undefined,
+  }
+}
 
 export async function GET(req: Request) {
   const storeId = new URL(req.url).searchParams.get('storeId') ?? ''
@@ -55,11 +66,13 @@ export async function GET(req: Request) {
   const { data: store } = await supa.from('stores').select('name, logo_url, template_config, checkout_settings').eq('id', storeId).maybeSingle()
   if (!store) return json({ error: 'Tienda no encontrada' }, 404)
 
-  // active orders of the last day, plus anything still waiting in a locker
-  const since = new Date(Date.now() - RECENT_MS).toISOString()
+  // the day's orders still on the line (the screen says from when its day starts), like the Pedidos display
+  const asked = Date.parse(new URL(req.url).searchParams.get('since') ?? '')
+  const floor = Date.now() - 2 * RECENT_MS
+  const since = new Date(Number.isFinite(asked) && asked > floor ? asked : Date.now() - RECENT_MS).toISOString()
   const { data: rows } = await supa.from('orders').select(ORDER_COLUMNS)
     .eq('store_id', storeId).in('status', ['pending', 'confirmed', 'processing', 'ready'])
-    .or(`created_at.gte.${since},status.eq.ready`)
+    .gte('created_at', since)
     .order('created_at', { ascending: true }).limit(120)
   const orders = rows ?? []
 
@@ -68,7 +81,7 @@ export async function GET(req: Request) {
     const { data: items } = await supa.from('order_items').select('order_id, product_name, quantity, selected_options').in('order_id', orders.map(o => o.id))
     for (const it of items ?? []) {
       const list = itemsByOrder.get(it.order_id) ?? []
-      list.push({ product_name: it.product_name, quantity: it.quantity, selected_options: it.selected_options })
+      list.push({ product_name: it.product_name, quantity: it.quantity, selected_options: withoutPrices(it.selected_options) })
       itemsByOrder.set(it.order_id, list)
     }
   }
@@ -78,8 +91,9 @@ export async function GET(req: Request) {
     store: storeInfo(store as StoreRow),
     orders: orders.map(o => ({
       id: o.id, order_number: o.order_number, status: o.status, created_at: o.created_at, ready_at: o.ready_at,
-      delivery_type: o.delivery_type, service_type: o.service_type, customer_name: o.customer_name,
+      delivery_type: o.delivery_type, service_type: o.service_type, customer_name: o.customer_name, customer_phone: o.customer_phone,
       customer_notes: o.customer_notes, locker_number: o.locker_number, locker_notified_at: o.locker_notified_at,
+      items_modified_at: o.items_modified_at,
       waiting: waitingFor(o), items: itemsByOrder.get(o.id) ?? [],
     })),
   })

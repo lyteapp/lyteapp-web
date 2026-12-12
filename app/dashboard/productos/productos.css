@@ -636,6 +636,7 @@
 .cat-order-btn:hover:not(:disabled) { background: var(--lyte-lavender); color: var(--lyte-navy); border-color: rgba(154,183,253,0.75); }
 
 .cat-name { flex: 1; font-size: 14px; font-weight: 600; color: #0F172A; }
+.cat-hidden-tag { margin-left: 8px; padding: 2px 9px; border-radius: 100px; background: #FEF3C7; color: #92400E; font-size: 11px; font-weight: 800; white-space: nowrap; }
 .cat-count { font-size: 12px; color: #94A3B8; margin-right: 4px; }
 
 .cat-actions { display: flex; gap: 6px; }

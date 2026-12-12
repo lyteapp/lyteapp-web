@@ -7,7 +7,7 @@ import { useDashboardStore } from '../../../lib/DashboardStoreProvider'
 import '../productos.css'
 import LyteLeafLoader from '../../../components/LyteLeafLoader'
 
-type Category = { id: string; store_id: string; name: string; position: number }
+type Category = { id: string; store_id: string; name: string; position: number; is_hidden?: boolean }
 type Product = { id: string; name: string; image_url: string | null; is_active: boolean; position: number | null; category_ids: string[] }
 
 export default function CategoriasPage() {
@@ -116,6 +116,13 @@ export default function CategoriasPage() {
     setEditingId(null); setSaving(false)
   }
 
+  // Hidden: the category and the products only in it stay off the store until it is shown again
+  async function handleHidden(id: string, hidden: boolean) {
+    setCategories(c => c.map(x => x.id === id ? { ...x, is_hidden: hidden } : x))
+    const { error } = await supabase.from('categories').update({ is_hidden: hidden }).eq('id', id)
+    if (error) setCategories(c => c.map(x => x.id === id ? { ...x, is_hidden: !hidden } : x))
+  }
+
   async function handleDelete(id: string) {
     if (!confirm('Eliminar esta categoria? Se quitara de los productos que la tienen (si tenian otras categorias, las conservan).')) return
     await supabase.from('categories').delete().eq('id', id)
@@ -144,7 +151,7 @@ export default function CategoriasPage() {
         <div>
           <div className="pr-page-title">Categorias</div>
           <div className="pr-page-sub">
-            Organiza tus productos en categorias. Los visitantes veran cada categoria como una seccion en tu tienda.
+            Organiza tus productos en categorias. Los visitantes veran cada categoria como una seccion en tu tienda. Oculta una categoria mientras preparas sus productos y muestrala cuando este lista.
           </div>
         </div>
         {!showAddBar && (
@@ -227,8 +234,15 @@ export default function CategoriasPage() {
                 </div>
               ) : (
                 <>
-                  <div className="cat-name">{cat.name}</div>
+                  <div className="cat-name">
+                    {cat.name}
+                    {cat.is_hidden && <span className="cat-hidden-tag">Oculta en la tienda</span>}
+                  </div>
                   <div className="cat-actions">
+                    <button className="cat-edit-btn" onClick={() => handleHidden(cat.id, !cat.is_hidden)}
+                      title={cat.is_hidden ? 'Volver a mostrarla en la tienda' : 'Quitarla de la tienda mientras preparas sus productos'}>
+                      {cat.is_hidden ? 'Mostrar' : 'Ocultar'}
+                    </button>
                     <button className="cat-edit-btn" onClick={() => setExpandedId(isExpanded ? null : cat.id)}>
                       {isExpanded ? 'Ocultar productos' : `Ordenar productos${catProducts.length ? ` (${catProducts.length})` : ''}`}
                     </button>

@@ -103,6 +103,12 @@ export default async function StorePage({ params, searchParams }: { params: Prom
     const ids = ((product_categories ?? []) as { category_id: string }[]).map(r => r.category_id)
     return { ...p, category_ids: ids.length ? ids : (p.category_id ? [p.category_id] : []) }
   })
+  // A hidden category is not on the store, nor are the products that belong only to hidden ones
+  const hiddenCatIds = new Set((categories ?? []).filter(c => c.is_hidden).map(c => c.id as string))
+  const storeCategories = (categories ?? []).filter(c => !c.is_hidden)
+  const storeProducts = hiddenCatIds.size === 0
+    ? productsWithCategories
+    : productsWithCategories.filter(p => p.category_ids.length === 0 || p.category_ids.some((id: string) => !hiddenCatIds.has(id)))
 
   // Logo loading screen, in the server HTML so it covers the very first
   // paint — StoreShell fades it out once fonts, the banner/logo and the
@@ -135,7 +141,7 @@ export default async function StorePage({ params, searchParams }: { params: Prom
         // (StoreShell keeps it in sessionStorage): big loader before first paint
         <script dangerouslySetInnerHTML={{ __html: "try{if(sessionStorage.getItem('lyte-kiosko')==='1'){var b=document.getElementById('sf-boot');if(b)b.classList.add('sf-kiosk-loader')}}catch(e){}" }} />
       )}
-      <StoreShell store={store} products={productsWithCategories} categories={categories ?? []} initialBcvRate={initialBcvRate} initialDeliveryZones={initialDeliveryZones} mapboxToken={mapboxToken} />
+      <StoreShell store={store} products={storeProducts} categories={storeCategories} initialBcvRate={initialBcvRate} initialDeliveryZones={initialDeliveryZones} mapboxToken={mapboxToken} />
     </>
   )
 }

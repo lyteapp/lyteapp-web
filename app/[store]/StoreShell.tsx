@@ -2086,7 +2086,6 @@ export default function StoreShell({ store, products, categories = [], initialBc
 
   // ── Checkout settings ──
   const cs                   = store.checkout_settings ?? {}
-  const rateLabel            = cs.rateMode === 'custom' ? 'Tasa' : 'BCV'
   // Checkout's own accent, falling back to the store's general accent (and
   // finally the hardcoded default) when the merchant hasn't set one here —
   // used for the checkout-only inline styles below that can't reach the
@@ -3795,7 +3794,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
         '', `*Subtotal: ${currencySymbol}${cartTotal.toFixed(2)}*`,
         ...(deliveryFeeAmt > 0 ? [`*Envio: ${currencySymbol}${deliveryFeeAmt.toFixed(2)}${matchedZone ? ` (${matchedZone.name})` : ''}*`] : []),
         `*Total: ${currencySymbol}${orderTotal.toFixed(2)}*`,
-        ...(vesAmount ? [`*Total Bs: ${vesAmount.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${rateLabel} ${bcvRate!.toFixed(4)})*`] : []),
+        ...(vesAmount ? [`*Total Bs: ${vesAmount.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}*`] : []),
         ...(proofUrl && cs.showProofLink !== false ? ['', `*Comprobante:* ${proofUrl}`] : []),
         ...(customerNotes ? ['', `*Notas:* ${customerNotes}`] : []),
         ...(showTrackLinks && newDeliveryId ? ['', '━━━━━━━━━━━━', '📍 *RASTREA TU PEDIDO EN TIEMPO REAL* 📍', `👉 https://lyte-app.com/delivery/${newDeliveryId}`] : []),

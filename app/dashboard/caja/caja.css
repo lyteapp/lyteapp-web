@@ -619,3 +619,6 @@
   .cc-row .cc-shift { grid-column: 1 / -1; }
   .cc-row > span[data-l]::before { content: attr(data-l); display: block; font-size: 10px; font-weight: 700; color: var(--cx-ink-muted); text-transform: uppercase; letter-spacing: 0.05em; }
 }
+
+.cc-row .cc-detail { grid-column: 1 / -1; font-size: 12px; color: var(--cx-ink-muted); }
+.cc-row .cc-detail b { color: var(--cx-ink, #0F172A); }

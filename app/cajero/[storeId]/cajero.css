@@ -604,3 +604,23 @@
 .cj-cxc-head--btn:active { background: #FEF3C7; }
 .cj-cxc-chev { display: inline-block; margin-left: 8px; font-size: 13px; transform: rotate(-90deg); transition: transform 0.15s; }
 .cj-cxc-chev.open { transform: none; }
+
+/* ── CASH RECEIVED: what the customer handed over and what is done with the excess ── */
+.cj-cash-box { margin-top: 14px; padding: 12px; border-radius: 14px; background: #F8FAFC; border: 1.5px solid #E2E8F0; }
+.cj-cash-title { font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #64748B; }
+.cj-cash-due { font-size: 13px; color: #475569; margin: 2px 0 8px; }
+.cj-cash-due strong { color: #0F172A; }
+.cj-cash-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 10px; }
+.cj-cash-chips button { padding: 6px 14px; border-radius: 100px; border: 1.5px solid #E2E8F0; background: #fff; color: #334155; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.cj-cash-chips button.on { background: #0F172A; border-color: #0F172A; color: #fff; }
+.cj-cash-excess { font-size: 13px; color: #475569; margin-bottom: 8px; }
+.cj-cash-excess strong { color: #0F172A; font-size: 15px; }
+.cj-cash-note { font-size: 12px; color: #475569; }
+.cj-cashday { margin: 10px 0; padding: 11px 14px; border-radius: 12px; background: #fff; border: 1.5px solid #E2E8F0; }
+.cj-cashday-title { font-size: 10px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #64748B; margin-bottom: 6px; }
+.cj-cashday-grid { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.cj-cashday-grid div { display: flex; flex-direction: column; }
+.cj-cashday-grid span { font-size: 11px; color: #64748B; }
+.cj-cashday-grid b { font-size: 16px; color: #0F172A; }
+.cj-cash-box .cj-pay-line { grid-template-columns: 1fr 104px auto; }
+.cj-cash-box .cj-pay-select { font-size: 14px; padding: 0 6px; }

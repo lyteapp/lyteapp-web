@@ -7,6 +7,7 @@ import { useDashboardStore } from '../../lib/DashboardStoreProvider'
 import './caja.css'
 import LyteLeafLoader from '../../components/LyteLeafLoader'
 import { salesSummary } from '../../lib/cxc'
+import { cashHandlingText, type CashHandling } from '../../lib/cashShift'
 import StoreOpenControl from '../StoreOpenControl'
 import CashControl from './CashControl'
 import { getCurrencyInfo } from './payMethods'
@@ -24,6 +25,7 @@ type Order = {
   payment_modified_at?: string | null
   payment_note?: string | null
   payment_note_by?: string | null
+  cash_handling?: CashHandling | null
   /** accounts receivable (CXC): what is owed, who set it and when */
   cxc_amount?: number | null
   cxc_by?: string | null
@@ -195,7 +197,7 @@ export default function CajaPage() {
     for (let a = 0; ; a += 1000) {
       const { data, error } = await supabase
         .from('orders')
-        .select('id,customer_name,customer_phone,payment_method,payment_proof_url,payment_verified_by,payment_split,payment_modified_by,payment_modified_at,payment_note,payment_note_by,total,status,created_at,cxc_amount,cxc_by,cxc_at,cxc_collected_at,cxc_collected_by,cxc_collected_method')
+        .select('id,customer_name,customer_phone,payment_method,payment_proof_url,payment_verified_by,payment_split,payment_modified_by,payment_modified_at,payment_note,payment_note_by,cash_handling,total,status,created_at,cxc_amount,cxc_by,cxc_at,cxc_collected_at,cxc_collected_by,cxc_collected_method')
         .eq('store_id', sid)
         .gte('created_at', start.toISOString())
         .lte('created_at', end.toISOString())
@@ -511,6 +513,7 @@ export default function CajaPage() {
                       {order.payment_note && (
                         <span className="cx-pay-note">Nota: {order.payment_note}{order.payment_note_by ? ` — ${order.payment_note_by}` : ''}</span>
                       )}
+                      {order.cash_handling && <span className="cx-pay-note">{cashHandlingText(order.cash_handling)}</span>}
                       {order.cxc_amount != null && (
                         <span className="cx-pay-note" style={{ background: order.cxc_collected_at ? '#DCFCE7' : '#FEF3C7', color: order.cxc_collected_at ? '#166534' : '#92400E' }}>
                           {order.cxc_collected_at

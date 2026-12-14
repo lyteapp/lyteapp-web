@@ -3,7 +3,7 @@ import { after } from 'next/server'
 import { collectedLines } from '../../lib/cxc'
 import { emailStoreToggle } from '../../lib/storeToggleEmail'
 import { storeOpenState, type CloseSettings, type OperatingHours } from '../../lib/storeHours'
-import { cashSales, type CashOrder } from '../../lib/cashShift'
+import { cashSales, cashHandlingTotals, CHANGE_KINDS, type CashOrder, type CashHandling, type ChangeKind } from '../../lib/cashShift'
 
 const supa = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -90,7 +90,7 @@ export async function GET(req: Request) {
 
   const { data: orders } = await supa
     .from('orders')
-    .select('id,customer_name,customer_phone,payment_method,payment_proof_url,payment_status,payment_verified_by,payment_split,payment_modified_by,payment_modified_at,payment_note,payment_note_by,payment_note_at,total,status,created_at,delivery_type,order_number,cash_call_at,from_kiosk,cxc_amount,cxc_by,cxc_at,cxc_collected_at,cxc_collected_by,cxc_collected_method')
+    .select('id,customer_name,customer_phone,payment_method,payment_proof_url,payment_status,payment_verified_by,payment_split,payment_modified_by,payment_modified_at,payment_note,payment_note_by,payment_note_at,total,status,created_at,delivery_type,order_number,cash_call_at,from_kiosk,cash_handling,cxc_amount,cxc_by,cxc_at,cxc_collected_at,cxc_collected_by,cxc_collected_method')
     .eq('store_id', storeId)
     .order('created_at', { ascending: false })
     .limit(500)
@@ -154,12 +154,16 @@ async function endShift(storeId: string, who: string, counted: number, at: strin
   }
   const iso = new Date(since).toISOString()
   const { data: rows } = await supa.from('orders')
-    .select('total,status,created_at,payment_method,payment_split,payment_verified_by,cxc_amount,cxc_collected_at,cxc_collected_method')
+    .select('total,status,created_at,payment_method,payment_split,payment_verified_by,cash_handling,cxc_amount,cxc_collected_at,cxc_collected_method')
     .eq('store_id', storeId).or(`created_at.gte.${iso},cxc_collected_at.gte.${iso}`).limit(5000)
   const sales = cashSales((rows ?? []) as CashOrder[], Date.parse(since), Date.parse(at) + 1)
+  const handled = cashHandlingTotals((rows ?? []) as CashOrder[], Date.parse(since), Date.parse(at) + 1)
   const float = open?.opening_float ?? 0
   const expected = Math.round((float + sales.usd + sales.bs) * 100) / 100
-  const fields = { closed_at: at, closed_by: who, closing_cash: counted, expected_cash: expected, cash_usd: sales.usd, cash_bs: sales.bs }
+  const fields = {
+    closed_at: at, closed_by: who, closing_cash: counted, expected_cash: expected, cash_usd: sales.usd, cash_bs: sales.bs,
+    cash_received: handled.received, change_cash: handled.changeCash, change_pm: handled.changePm, change_other: handled.changeOther, tips: handled.tips,
+  }
   const { error } = open
     ? await supa.from('cash_shifts').update(fields).eq('id', open.id)
     : await supa.from('cash_shifts').insert({ store_id: storeId, opened_at: since, opening_float: null, ...fields })
@@ -184,6 +188,33 @@ function parseSplit(raw: unknown): PayLine[] | null {
     byMethod.set(method, Math.round(((byMethod.get(method) ?? 0) + amount) * 100) / 100)
   }
   return [...byMethod.entries()].map(([method, amount]) => ({ method, amount }))
+}
+
+const CASH_METHODS = ['Efectivo USD', 'Efectivo Bs']
+const CHANGE_KIND_IDS = CHANGE_KINDS.map(k => k.kind)
+
+/** The cash handling sent with a payment: what was handed over for the cash parts and what was done
+ *  with the excess. null = none sent (or no cash in the payment); a string is the error to show. */
+function parseCash(raw: unknown, split: PayLine[]): Omit<CashHandling, 'by' | 'at'> | null | string {
+  const due = Math.round(split.filter(l => CASH_METHODS.includes(l.method)).reduce((a, l) => a + l.amount * 100, 0)) / 100
+  if (!raw || typeof raw !== 'object' || due <= 0) return null
+  const { received: r, change: ch } = raw as { received?: unknown; change?: unknown }
+  const received = Math.round(Number(r) * 100) / 100
+  if (!Number.isFinite(received) || received < 0 || received > 10_000_000) return 'El efectivo recibido no es válido'
+  if (received < due - 0.005) return `El cliente debe entregar al menos $${due.toFixed(2)} en efectivo`
+  const byKind = new Map<ChangeKind, number>()
+  for (const x of Array.isArray(ch) ? ch : []) {
+    const kind = (x as { kind?: ChangeKind } | null)?.kind
+    const amount = Number((x as { amount?: unknown } | null)?.amount)
+    if (!kind || !CHANGE_KIND_IDS.includes(kind) || !Number.isFinite(amount) || amount <= 0) return 'El vuelto no es válido'
+    byKind.set(kind, Math.round(((byKind.get(kind) ?? 0) + amount) * 100) / 100)
+  }
+  const change = [...byKind.entries()].map(([kind, amount]) => ({ kind, amount }))
+  const excess = Math.round((received - due) * 100)
+  if (Math.abs(change.reduce((a, x) => a + Math.round(x.amount * 100), 0) - excess) > 2) {
+    return `Di qué se hizo con los $${(excess / 100).toFixed(2)} que sobran`
+  }
+  return { received, due, change }
 }
 
 // Record how an order was paid (one method or several) from Caja. The first
@@ -213,10 +244,13 @@ async function setPayment(req: Request, body: Record<string, unknown>) {
 
   const who = result.cajera?.name || verifiedBy || 'Caja'
   const wasRecorded = !!order.payment_verified_by || !!order.payment_split
+  const cash = parseCash(body.cash, split)
+  if (typeof cash === 'string') return Response.json({ error: cash }, { status: 400 })
   const update: Record<string, unknown> = {
     payment_method: split.length > 1 ? 'Mixto' : split[0].method,
     payment_split: split.length > 1 ? split : null,
     payment_status: 'approved',
+    cash_handling: cash ? { ...cash, by: who, at: new Date().toISOString() } : null,
   }
   if (wasRecorded) {
     update.payment_modified_by = who

@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams } from 'next/navigation'
 import './cajero.css'
 import { isOpenCxc, salesSummary, CXC } from '../../lib/cxc'
+import { CHANGE_KINDS, cashHandlingText, cashHandlingTotals, type CashHandling, type ChangeKind } from '../../lib/cashShift'
 
 type Order = {
   id: string
@@ -15,6 +16,8 @@ type Order = {
   payment_verified_by: string | null
   /** a mixed payment: each part with its own method (amounts in the order's currency) */
   payment_split?: { method: string; amount: number }[] | null
+  /** the cash handed over and what became of the excess */
+  cash_handling?: CashHandling | null
   /** who last changed a payment already recorded */
   payment_modified_by?: string | null
   payment_modified_at?: string | null
@@ -125,6 +128,16 @@ function canonicalMethod(m: string | null) {
   return 'Efectivo USD'
 }
 
+const isCashLine = (m: string) => m === 'Efectivo USD' || m === 'Efectivo Bs'
+// an order that is to be paid in cash (the cashier counts what the customer hands over)
+const isCashOrder = (o: Order) => /efectivo/i.test(o.payment_method ?? '')
+const round2 = (n: number) => Math.round(n * 100) / 100
+
+type PayLineState = { method: string; amount: string }
+type ChangeRow = { kind: ChangeKind; amount: string }
+type CashState = { received: string; change: ChangeRow[] }
+type PayEditState = { order: Order; lines: PayLineState[]; cash: CashState; quick?: boolean }
+
 function isToday(iso: string) {
   const d = new Date(iso), n = new Date()
   return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate()
@@ -182,7 +195,7 @@ export default function CajeroPage() {
   const [lightbox, setLightbox]     = useState<string | null>(null)
   const [verifying, setVerifying]   = useState<Set<string>>(new Set())
   // the payment editor (mixed payment / edit): the order and its parts
-  const [payEdit, setPayEdit]       = useState<{ order: Order; lines: { method: string; amount: string }[] } | null>(null)
+  const [payEdit, setPayEdit]       = useState<PayEditState | null>(null)
   const [paySaving, setPaySaving]   = useState(false)
   const [payError, setPayError]     = useState('')
   // the note on a payment
@@ -341,18 +354,48 @@ export default function CajeroPage() {
   const num = (s: string) => Math.round(parseFloat(s.replace(',', '.')) * 100) / 100
   const isRecorded = (o: Order) => !!o.payment_verified_by || !!o.payment_split?.length
 
-  function openPayEditor(order: Order, e: React.MouseEvent) {
-    e.stopPropagation()
+  // The cash part of a payment and the unit the screen counts it in: Bs when all of it is Bs cash (the
+  // cashier speaks bolívares then), dollars otherwise. Amounts typed are in that unit.
+  function cashFigures(lines: PayLineState[], cash: CashState) {
+    const cashLines = lines.filter(l => isCashLine(l.method))
+    const due = round2(cashLines.reduce((a, l) => a + (num(l.amount) || 0), 0))
+    const bs = bcvRate > 0 && cashLines.length > 0 && cashLines.every(l => l.method === 'Efectivo Bs')
+    const f = bs ? bcvRate : 1
+    const dueU = round2(due * f)
+    const recU = cash.received === '' ? dueU : (num(cash.received) || 0)
+    return { has: due > 0, due, bs, f, dueU, recU, excessU: round2(recU - dueU) }
+  }
+
+  // what is left over is always fully assigned: one row with all of it, or the last row takes the rest
+  function fitChange(change: ChangeRow[], excessU: number): ChangeRow[] {
+    if (excessU <= 0.004) return []
+    if (!change.length) return [{ kind: 'cash', amount: excessU.toFixed(2) }]
+    return balanceLines(change, excessU, -1)
+  }
+
+  function withLines(p: PayEditState, lines: PayLineState[]): PayEditState {
+    return { ...p, lines, cash: { ...p.cash, change: fitChange(p.cash.change, cashFigures(lines, p.cash).excessU) } }
+  }
+
+  function openPayEditor(order: Order, e?: React.MouseEvent, quick = false) {
+    e?.stopPropagation()
     const lines = order.payment_split?.length
       ? order.payment_split.map(l => ({ method: l.method, amount: Number(l.amount).toFixed(2) }))
       : [{ method: canonicalMethod(order.payment_method), amount: Number(order.total).toFixed(2) }]
+    // a cash payment already recorded comes back as it was
+    let cash: CashState = { received: '', change: [] }
+    const h = order.cash_handling
+    const fig = cashFigures(lines, cash)
+    if (h && fig.has) {
+      cash = { received: (h.received * fig.f).toFixed(2), change: h.change.map(x => ({ kind: x.kind, amount: (x.amount * fig.f).toFixed(2) })) }
+    }
     setPayError('')
-    setPayEdit({ order, lines })
+    setPayEdit({ order, lines, cash, quick })
   }
 
   // Typing an amount settles the rest by itself: what's left of the total goes
   // to the last line the cashier isn't typing in, so the parts always add up
-  function balanceLines(lines: { method: string; amount: string }[], total: number, typing: number) {
+  function balanceLines<T extends { amount: string }>(lines: T[], total: number, typing: number): T[] {
     let target = -1
     for (let j = lines.length - 1; j >= 0; j--) if (j !== typing) { target = j; break }
     if (target < 0) return lines
@@ -365,7 +408,7 @@ export default function CajeroPage() {
     setPayEdit(p => {
       if (!p) return p
       const lines = p.lines.map((l, j) => j === i ? { ...l, ...patch } : l)
-      return { ...p, lines: patch.amount !== undefined ? balanceLines(lines, Number(p.order.total), i) : lines }
+      return withLines(p, patch.amount !== undefined ? balanceLines(lines, Number(p.order.total), i) : lines)
     })
   }
 
@@ -375,7 +418,39 @@ export default function CajeroPage() {
       const left = Math.round((Number(p.order.total) - p.lines.reduce((a, l) => a + (num(l.amount) || 0), 0)) * 100) / 100
       const used = new Set(p.lines.map(l => l.method))
       const method = PAY_METHODS.find(m => !used.has(m)) ?? PAY_METHODS[0]
-      return { ...p, lines: [...p.lines, { method, amount: left > 0 ? left.toFixed(2) : '' }] }
+      return withLines(p, [...p.lines, { method, amount: left > 0 ? left.toFixed(2) : '' }])
+    })
+  }
+
+  // the cash handed over, and what is done with the excess
+  function setCashReceived(received: string) {
+    setPayEdit(p => {
+      if (!p) return p
+      const cash = { ...p.cash, received }
+      return { ...p, cash: { ...cash, change: fitChange(cash.change, cashFigures(p.lines, cash).excessU) } }
+    })
+  }
+  function setChangeRow(i: number, patch: Partial<ChangeRow>) {
+    setPayEdit(p => {
+      if (!p) return p
+      const rows = p.cash.change.map((r, j) => j === i ? { ...r, ...patch } : r)
+      const excessU = cashFigures(p.lines, p.cash).excessU
+      return { ...p, cash: { ...p.cash, change: patch.amount !== undefined ? balanceLines(rows, excessU, i) : rows } }
+    })
+  }
+  function addChangeRow() {
+    setPayEdit(p => {
+      if (!p) return p
+      const used = new Set(p.cash.change.map(r => r.kind))
+      const kind = CHANGE_KINDS.find(k => !used.has(k.kind))?.kind ?? 'cash'
+      return { ...p, cash: { ...p.cash, change: [...p.cash.change, { kind, amount: '' }] } }
+    })
+  }
+  function removeChangeRow(i: number) {
+    setPayEdit(p => {
+      if (!p) return p
+      const rows = p.cash.change.filter((_, j) => j !== i)
+      return { ...p, cash: { ...p.cash, change: fitChange(rows, cashFigures(p.lines, p.cash).excessU) } }
     })
   }
 
@@ -386,13 +461,30 @@ export default function CajeroPage() {
     if (!parts.length) { setPayError('Escribe el monto de cada forma de pago'); return }
     const total = Number(order.total)
     if (Math.abs(parts.reduce((a, l) => a + l.amount, 0) - total) > 0.01) { setPayError(`Las partes deben sumar $${total.toFixed(2)}`); return }
+    // the cash handed over, and what was done with what is left (in dollars, whatever the screen counted in)
+    let cashBody: { received: number; change: { kind: ChangeKind; amount: number }[] } | undefined
+    const fig = cashFigures(lines, payEdit.cash)
+    if (fig.has) {
+      const u = (n: number) => (fig.bs ? `Bs ${n.toFixed(2)}` : `$${n.toFixed(2)}`)
+      if (fig.excessU < -0.004) { setPayError(`El cliente debe entregar al menos ${u(fig.dueU)} en efectivo`); return }
+      const rows = payEdit.cash.change.map(c => ({ kind: c.kind, amount: num(c.amount) })).filter(c => c.amount > 0)
+      const received = round2(fig.recU / fig.f)
+      const change = rows.map(c => ({ kind: c.kind, amount: round2(c.amount / fig.f) }))
+      if (fig.excessU > 0.004) {
+        if (!rows.length || Math.abs(rows.reduce((a, c) => a + c.amount, 0) - fig.excessU) > 0.02) { setPayError(`Di qué hiciste con los ${u(fig.excessU)} que sobran`); return }
+        // a cent lost converting from bolívares goes to the last row
+        const gap = round2((received - fig.due) - change.reduce((a, c) => a + c.amount, 0))
+        change[change.length - 1].amount = round2(change[change.length - 1].amount + gap)
+      }
+      cashBody = { received, change: fig.excessU > 0.004 ? change : [] }
+    }
     const pin = sessionStorage.getItem(SESSION_KEY(storeId)) ?? ''
     setPaySaving(true); setPayError('')
     try {
       const res = await fetch('/api/caja', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-cajero-pin': pin },
-        body: JSON.stringify({ action: 'set_payment', orderId: order.id, storeId, split: parts, verifiedBy: cajeraName }),
+        body: JSON.stringify({ action: 'set_payment', orderId: order.id, storeId, split: parts, cash: cashBody, verifiedBy: cajeraName }),
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) { setPayError(json.error ?? 'No se pudo guardar el pago'); return }
@@ -700,6 +792,11 @@ export default function CajeroPage() {
 
   const payTotal = payEdit ? Number(payEdit.order.total) : 0
   const payRemaining = payEdit ? Math.round((payTotal - payEdit.lines.reduce((a, l) => a + (num(l.amount) || 0), 0)) * 100) / 100 : 0
+  const payFig = payEdit ? cashFigures(payEdit.lines, payEdit.cash) : null
+  const payUnit = payFig?.bs ? 'Bs' : '$'
+  const fmtU = (n: number) => (payFig?.bs ? `Bs ${n.toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : `$${n.toFixed(2)}`)
+  // the cash of today: handed over, and what became of the excess
+  const cashToday = cashHandlingTotals(todayOrders)
 
   return (
     <div className="cj-root" onContextMenu={e => e.preventDefault()} style={{ userSelect: 'none' }}>
@@ -781,7 +878,7 @@ export default function CajeroPage() {
                   <div className="cj-cash-call-sub">Ve al kiosko a cobrar <strong>${Number(o.total).toFixed(2)}</strong> y lleva el cambio</div>
                 )}
               </div>
-              <button className="cj-cash-call-btn" disabled={verifying.has(o.id)} onClick={() => collectCash(o.id)}>
+              <button className="cj-cash-call-btn" disabled={verifying.has(o.id)} onClick={() => (isPos(o) ? collectCash(o.id) : openPayEditor(o, undefined, true))}>
                 {verifying.has(o.id) ? '...' : 'Cobrado'}
               </button>
             </div>
@@ -911,6 +1008,19 @@ export default function CajeroPage() {
           </div>
         )}
 
+        {cashToday.received > 0 && (
+          <div className="cj-cashday">
+            <div className="cj-cashday-title">Efectivo de hoy</div>
+            <div className="cj-cashday-grid">
+              <div><span>Recibido</span><b>${cashToday.received.toFixed(2)}</b></div>
+              {cashToday.changeCash > 0 && <div><span>Vuelto en efectivo</span><b>${cashToday.changeCash.toFixed(2)}</b></div>}
+              {cashToday.changePm > 0 && <div><span>Vuelto por Pago M&oacute;vil</span><b>${cashToday.changePm.toFixed(2)}</b></div>}
+              {cashToday.changeOther > 0 && <div><span>Otro vuelto</span><b>${cashToday.changeOther.toFixed(2)}</b></div>}
+              {cashToday.tips > 0 && <div><span>Propinas</span><b>${cashToday.tips.toFixed(2)}</b></div>}
+            </div>
+          </div>
+        )}
+
         {todayOrders.length === 0 ? (
           <div className="cj-empty">
             <svg viewBox="0 0 48 48" fill="none" stroke="#CBD5E1" strokeWidth="1.5" width="44" height="44">
@@ -965,6 +1075,9 @@ export default function CajeroPage() {
                           ))}
                         </div>
                       )}
+                      {order.cash_handling && (
+                        <div className="cj-cash-note">{cashHandlingText(order.cash_handling)}</div>
+                      )}
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       {hasProof && (
@@ -1012,9 +1125,9 @@ export default function CajeroPage() {
                         <button
                           className="cj-verify-btn"
                           disabled={verifying.has(order.id)}
-                          onClick={e => verifyPayment(order.id, e)}
+                          onClick={e => (isCashOrder(order) ? openPayEditor(order, e, true) : verifyPayment(order.id, e))}
                         >
-                          {verifying.has(order.id) ? 'Verificando...' : 'Verificar pago'}
+                          {verifying.has(order.id) ? 'Verificando...' : isCashOrder(order) ? 'Registrar efectivo' : 'Verificar pago'}
                         </button>
                         <button className="cj-mixed-btn" onClick={e => openPayEditor(order, e)}>Pago mixto</button>
                       </div>
@@ -1042,7 +1155,7 @@ export default function CajeroPage() {
       {payEdit && (
         <div className="cj-modal" onClick={() => { if (!paySaving) setPayEdit(null) }}>
           <div className="cj-modal-card" onClick={e => e.stopPropagation()}>
-            <div className="cj-modal-title">{isRecorded(payEdit.order) ? 'Editar pago' : 'Pago mixto'}</div>
+            <div className="cj-modal-title">{payEdit.quick && !isRecorded(payEdit.order) ? 'Cobrar en efectivo' : isRecorded(payEdit.order) ? 'Editar pago' : 'Pago mixto'}</div>
             <div className="cj-modal-sub">
               {payEdit.order.customer_name} · Total <strong>${payTotal.toFixed(2)}</strong>
               {bcvRate > 0 && ` (Bs ${(payTotal * bcvRate).toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`}
@@ -1068,7 +1181,7 @@ export default function CajeroPage() {
                     />
                   </div>
                   {payEdit.lines.length > 1 && (
-                    <button className="cj-pay-del" aria-label="Quitar" onClick={() => setPayEdit(p => p && { ...p, lines: balanceLines(p.lines.filter((_, j) => j !== i), Number(p.order.total), -1) })}>×</button>
+                    <button className="cj-pay-del" aria-label="Quitar" onClick={() => setPayEdit(p => p && withLines(p, balanceLines(p.lines.filter((_, j) => j !== i), Number(p.order.total), -1)))}>×</button>
                   )}
                   {amt > 0 && (
                     <div className="cj-pay-guide">
@@ -1090,6 +1203,71 @@ export default function CajeroPage() {
                 ? 'La suma coincide con el total'
                 : payRemaining > 0 ? `Faltan $${payRemaining.toFixed(2)}` : `Te pasas por $${Math.abs(payRemaining).toFixed(2)}`}
             </div>
+
+            {payFig?.has && (
+              <div className="cj-cash-box">
+                <div className="cj-cash-title">Efectivo recibido</div>
+                <div className="cj-cash-due">Cobrar en efectivo <strong>{fmtU(payFig.dueU)}</strong></div>
+                <div className="cj-pay-amount-wrap">
+                  <span>{payUnit}</span>
+                  <input
+                    className="cj-pay-input"
+                    inputMode="decimal"
+                    value={payEdit.cash.received}
+                    onChange={e => setCashReceived(e.target.value.replace(/[^\d.,]/g, ''))}
+                    placeholder={`El cliente entreg\u00f3 ${payFig.dueU.toFixed(2)}`}
+                    autoComplete="off"
+                  />
+                </div>
+                <div className="cj-cash-chips">
+                  <button type="button" className={payEdit.cash.received === '' ? 'on' : ''} onClick={() => setCashReceived('')}>Exacto</button>
+                  {!payFig.bs && [1, 2, 5, 10, 20, 50, 100].filter(b => b > payFig.dueU + 0.004).slice(0, 3).map(b => (
+                    <button key={b} type="button" className={num(payEdit.cash.received) === b ? 'on' : ''} onClick={() => setCashReceived(String(b))}>${b}</button>
+                  ))}
+                </div>
+
+                {payFig.excessU < -0.004 ? (
+                  <div className="cj-pay-remaining off">Faltan {fmtU(Math.abs(payFig.excessU))} en efectivo</div>
+                ) : payFig.excessU > 0.004 ? (
+                  <>
+                    <div className="cj-cash-excess">Sobran <strong>{fmtU(payFig.excessU)}</strong> · ¿qu&eacute; haces con el resto?</div>
+                    {payEdit.cash.change.map((r, i) => {
+                      const amt = num(r.amount)
+                      return (
+                        <div className="cj-pay-line" key={i}>
+                          <select className="cj-pay-select" value={r.kind} onChange={e => setChangeRow(i, { kind: e.target.value as ChangeKind })}>
+                            {CHANGE_KINDS.map(k => <option key={k.kind} value={k.kind}>{k.label}</option>)}
+                          </select>
+                          <div className="cj-pay-amount-wrap">
+                            <span>{payUnit}</span>
+                            <input
+                              className="cj-pay-input"
+                              inputMode="decimal"
+                              value={r.amount}
+                              onChange={e => setChangeRow(i, { amount: e.target.value.replace(/[^\d.,]/g, '') })}
+                              placeholder="0.00"
+                              autoComplete="off"
+                            />
+                          </div>
+                          {payEdit.cash.change.length > 1 ? (
+                            <button className="cj-pay-del" aria-label="Quitar" onClick={() => removeChangeRow(i)}>&times;</button>
+                          ) : <span />}
+                          {r.kind === 'pago_movil' && amt > 0 && !payFig.bs && bcvRate > 0 && (
+                            <div className="cj-pay-guide">Env&iacute;a <strong>Bs {(amt * bcvRate).toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong> por Pago M&oacute;vil</div>
+                          )}
+                          {r.kind === 'tip' && amt > 0 && <div className="cj-pay-guide">Queda como propina en caja</div>}
+                        </div>
+                      )
+                    })}
+                    {payEdit.cash.change.length < CHANGE_KINDS.length && (
+                      <button className="cj-pay-add" onClick={addChangeRow}>+ Dividir el resto</button>
+                    )}
+                  </>
+                ) : (
+                  <div className="cj-pay-remaining ok">Pago exacto, sin vuelto</div>
+                )}
+              </div>
+            )}
             {payEdit.lines.some(l => l.method === CXC) && (
               <div className="cj-modal-note">La parte en CXC queda en Cuentas por cobrar, puesta por {cajeraName || 'Caja'}, hasta que se cobre.</div>
             )}

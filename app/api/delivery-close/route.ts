@@ -43,7 +43,13 @@ async function closeDays(storeId?: string) {
 
   // Only days that are over
   const rows = ((data ?? []) as Row[]).filter(d => localDay(d.delivered_at, TIME_ZONE) < today)
-  if (rows.length === 0) return { closed: 0, days: 0 }
+  // Delivery adjustments (a wrong pin on the map, charged afterwards) of days that are over join their driver's close
+  let aq = supa.from('delivery_adjustments').select('id, store_id, driver_id, created_at').is('closed_on', null).limit(5000)
+  if (storeId) aq = aq.eq('store_id', storeId)
+  const { data: adjData } = await aq
+  const adjDue = ((adjData ?? []) as { id: string; store_id: string; driver_id: string; created_at: string }[])
+    .filter(a => localDay(a.created_at, TIME_ZONE) < today)
+  if (rows.length === 0 && adjDue.length === 0) return { closed: 0, days: 0 }
 
   const storeIds = [...new Set(rows.map(r => r.store_id))]
   const { data: zoneRows, error: zErr } = await supa.from('delivery_zones')
@@ -73,19 +79,28 @@ async function closeDays(storeId?: string) {
 
   // Totals per store / driver / day, recomputed from everything closed that
   // day (a late-marked delivery joins its day's close). paid_at is untouched.
+  for (const a of adjDue) {
+    const day = localDay(a.created_at, TIME_ZONE)
+    const { error: aErr } = await supa.from('delivery_adjustments').update({ closed_on: day }).eq('id', a.id)
+    if (!aErr) touched.add(`${a.store_id}|${a.driver_id}|${day}`)
+  }
   for (const key of touched) {
     const [store_id, driver_id, day] = key.split('|')
     const { data: dayRows } = await supa.from('deliveries')
       .select('driver_fee, store_commission')
       .eq('store_id', store_id).eq('driver_id', driver_id).eq('closed_on', day).eq('status', 'delivered')
+    const { data: adjRows } = await supa.from('delivery_adjustments').select('amount')
+      .eq('store_id', store_id).eq('driver_id', driver_id).eq('closed_on', day)
+    const adjusted = Math.round((adjRows ?? []).reduce((s, r) => s + (Number(r.amount) || 0), 0) * 100) / 100
     const list = (dayRows ?? []) as { driver_fee: number | null; store_commission: number | null }[]
     const sum = (k: 'driver_fee' | 'store_commission') => Math.round(list.reduce((s, r) => s + (Number(r[k]) || 0), 0) * 100) / 100
     await supa.from('delivery_day_closes').upsert({
       store_id, driver_id, day,
       deliveries: list.length,
-      fees: sum('driver_fee'),
+      // the adjustments go to the driver in full, with no commission
+      fees: Math.round((sum('driver_fee') + adjusted) * 100) / 100,
       commission: sum('store_commission'),
-      gross: Math.round((sum('driver_fee') + sum('store_commission')) * 100) / 100,
+      gross: Math.round((sum('driver_fee') + sum('store_commission') + adjusted) * 100) / 100,
       closed_at: new Date().toISOString(),
     }, { onConflict: 'store_id,driver_id,day' })
   }

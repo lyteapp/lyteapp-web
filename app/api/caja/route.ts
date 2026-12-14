@@ -4,6 +4,7 @@ import { collectedLines } from '../../lib/cxc'
 import { emailStoreToggle } from '../../lib/storeToggleEmail'
 import { storeOpenState, type CloseSettings, type OperatingHours } from '../../lib/storeHours'
 import { cashSales, cashHandlingTotals, CHANGE_KINDS, type CashOrder, type CashHandling, type ChangeKind } from '../../lib/cashShift'
+import { feeForDelivery, matchZone, type FeeZone } from '../../lib/deliveryFees'
 
 const supa = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -114,7 +115,33 @@ export async function GET(req: Request) {
     orders: orders ?? [],
     cxc: { open: cxcOpen ?? [], collected: cxcDone ?? [] },
     shift: await openShiftOf(storeId),
+    ...(await deliveryContext(storeId)),
   })
+}
+
+// The deliveries of the last days (who took them, what they cost by their zone), the zones, and the delivery
+// adjustments: the ones still unpaid whatever their date, and the recent ones
+async function deliveryContext(storeId: string) {
+  const since = new Date(Date.now() - 3 * 86_400_000).toISOString()
+  const [{ data: dels }, { data: zoneRows }, { data: adjs }] = await Promise.all([
+    supa.from('deliveries')
+      .select('id, order_id, driver_id, customer_lat, customer_lng, zone_id, driver_fee, driver:driver_id(name)')
+      .eq('store_id', storeId).gte('created_at', since).order('created_at', { ascending: false }).limit(1000),
+    supa.from('delivery_zones').select('id, name, fee, color, center_lat, center_lng, radius_m').eq('store_id', storeId),
+    supa.from('delivery_adjustments')
+      .select('id, order_id, driver_id, amount, paid_fee, real_zone, reason, created_by, created_at, sent_at, paid_at, paid_by, paid_method, driver:driver_id(name)')
+      .eq('store_id', storeId).or(`paid_at.is.null,created_at.gte.${since}`).order('created_at', { ascending: false }).limit(500),
+  ])
+  const zones = (zoneRows ?? []) as FeeZone[]
+  const deliveries = ((dels ?? []) as unknown as { id: string; order_id: string; driver_id: string | null; customer_lat: number | null; customer_lng: number | null; zone_id: string | null; driver_fee: number | null; driver: { name: string } | null }[]).map(d => {
+    const zone = matchZone(d, zones)
+    return { id: d.id, order_id: d.order_id, driver_id: d.driver_id, driver: d.driver?.name ?? null, zone: zone?.name ?? zones.find(z => z.id === d.zone_id)?.name ?? null, fee: feeForDelivery(d, zone, zones) }
+  })
+  return {
+    deliveries,
+    zones: zones.map(z => ({ id: z.id, name: z.name, fee: Number(z.fee) || 0 })),
+    adjustments: (adjs ?? []).map(a => ({ ...a, driver_name: (a.driver as unknown as { name: string } | null)?.name ?? null, driver: undefined, amount: Number(a.amount), paid_fee: a.paid_fee == null ? null : Number(a.paid_fee) })),
+  }
 }
 
 // ── Cash control: the float put in when the register opens, the cash counted when it closes ──
@@ -157,6 +184,13 @@ async function endShift(storeId: string, who: string, counted: number, at: strin
     .select('total,status,created_at,payment_method,payment_split,payment_verified_by,cash_handling,cxc_amount,cxc_collected_at,cxc_collected_method')
     .eq('store_id', storeId).or(`created_at.gte.${iso},cxc_collected_at.gte.${iso}`).limit(5000)
   const sales = cashSales((rows ?? []) as CashOrder[], Date.parse(since), Date.parse(at) + 1)
+  // delivery adjustments the customers paid in cash during the shift
+  const { data: adjPaid } = await supa.from('delivery_adjustments').select('amount, paid_method')
+    .eq('store_id', storeId).gte('paid_at', iso).lte('paid_at', at).in('paid_method', ['Efectivo USD', 'Efectivo Bs'])
+  for (const a of (adjPaid ?? []) as { amount: number; paid_method: string }[]) {
+    if (a.paid_method === 'Efectivo Bs') sales.bs = Math.round((sales.bs + Number(a.amount)) * 100) / 100
+    else sales.usd = Math.round((sales.usd + Number(a.amount)) * 100) / 100
+  }
   const handled = cashHandlingTotals((rows ?? []) as CashOrder[], Date.parse(since), Date.parse(at) + 1)
   const float = open?.opening_float ?? 0
   const expected = Math.round((float + sales.usd + sales.bs) * 100) / 100
@@ -432,9 +466,83 @@ async function setNote(req: Request, body: Record<string, unknown>) {
   return Response.json({ ok: true, update })
 }
 
+// ── Delivery adjustment: the customer's pin was in the wrong spot and the delivery cost more than they
+// paid. The difference is charged from Caja and credited in full to the driver who took the delivery. ──
+async function createAdjustment(req: Request, body: Record<string, unknown>) {
+  const { orderId, storeId, verifiedBy } = body as { orderId?: string; storeId?: string; verifiedBy?: string }
+  const amount = moneyOf(body.amount)
+  if (!orderId || !storeId) return Response.json({ error: 'Missing fields' }, { status: 400 })
+  if (typeof amount !== 'number' || amount <= 0 || amount > 10_000) return Response.json({ error: 'Escribe la diferencia a cobrar' }, { status: 400 })
+  const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '') || null
+
+  const pin = req.headers.get('x-cajero-pin') ?? ''
+  const result = await verifyPin(storeId, pin)
+  if (result.denied) return Response.json({ error: 'PIN incorrecto' }, { status: 401 })
+  if (!result.store) return Response.json({ error: 'Tienda no encontrada' }, { status: 404 })
+
+  const { data: order } = await supa.from('orders').select('store_id, status').eq('id', orderId).maybeSingle()
+  if (!order || order.store_id !== storeId) return Response.json({ error: 'Not found' }, { status: 404 })
+  if (order.status === 'cancelled') return Response.json({ error: 'El pedido está cancelado' }, { status: 400 })
+
+  const { data: del } = await supa.from('deliveries')
+    .select('id, driver_id, customer_lat, customer_lng, zone_id, driver_fee')
+    .eq('order_id', orderId).order('created_at', { ascending: false }).limit(1).maybeSingle()
+  if (!del) return Response.json({ error: 'Este pedido no tiene delivery' }, { status: 400 })
+  if (!del.driver_id) return Response.json({ error: 'Asigna primero el despachador del delivery: el ajuste se le suma a él' }, { status: 400 })
+
+  const { data: zoneRows } = await supa.from('delivery_zones').select('id, name, fee, color, center_lat, center_lng, radius_m').eq('store_id', storeId)
+  const zones = (zoneRows ?? []) as FeeZone[]
+  const paidFee = feeForDelivery(del, matchZone(del, zones), zones)
+
+  const who = result.cajera?.name || verifiedBy || 'Caja'
+  const { data: row, error } = await supa.from('delivery_adjustments').insert({
+    store_id: storeId, order_id: orderId, delivery_id: del.id, driver_id: del.driver_id,
+    amount, paid_fee: paidFee, real_zone: text(body.realZone, 80), reason: text(body.reason, 200), created_by: who,
+  }).select('id, order_id, driver_id, amount, paid_fee, real_zone, reason, created_by, created_at, sent_at, paid_at, paid_by, paid_method, driver:driver_id(name)').single()
+  if (error || !row) { console.error('delivery adjustment failed', error); return Response.json({ error: 'No se pudo guardar el ajuste' }, { status: 500 }) }
+  return Response.json({ ok: true, adjustment: { ...row, driver_name: (row.driver as unknown as { name: string } | null)?.name ?? null, driver: undefined, amount: Number(row.amount), paid_fee: row.paid_fee == null ? null : Number(row.paid_fee) } })
+}
+
+// The next step of an adjustment: its message went out, the customer paid it, or it was a mistake (only
+// while the driver's daily close has not taken it)
+async function adjustmentStep(req: Request, body: Record<string, unknown>, step: 'sent' | 'paid' | 'cancel') {
+  const { adjustmentId, storeId, verifiedBy, method } = body as { adjustmentId?: string; storeId?: string; verifiedBy?: string; method?: string }
+  if (!adjustmentId || !storeId) return Response.json({ error: 'Missing fields' }, { status: 400 })
+  if (step === 'paid' && (typeof method !== 'string' || method === 'CXC' || !PAY_METHODS.includes(method))) return Response.json({ error: 'Elige cómo pagó' }, { status: 400 })
+
+  const pin = req.headers.get('x-cajero-pin') ?? ''
+  const result = await verifyPin(storeId, pin)
+  if (result.denied) return Response.json({ error: 'PIN incorrecto' }, { status: 401 })
+  if (!result.store) return Response.json({ error: 'Tienda no encontrada' }, { status: 404 })
+
+  const { data: adj } = await supa.from('delivery_adjustments').select('id, store_id, paid_at, sent_at, closed_on').eq('id', adjustmentId).maybeSingle()
+  if (!adj || adj.store_id !== storeId) return Response.json({ error: 'Not found' }, { status: 404 })
+  const who = result.cajera?.name || verifiedBy || 'Caja'
+  const now = new Date().toISOString()
+
+  if (step === 'cancel') {
+    if (adj.paid_at) return Response.json({ error: 'Ya está cobrado: no se puede quitar' }, { status: 409 })
+    if (adj.closed_on) return Response.json({ error: 'Ya se cerró el día del despachador: no se puede quitar' }, { status: 409 })
+    const { error } = await supa.from('delivery_adjustments').delete().eq('id', adjustmentId)
+    if (error) return Response.json({ error: 'No se pudo quitar el ajuste' }, { status: 500 })
+    return Response.json({ ok: true })
+  }
+  const update = step === 'sent'
+    ? { sent_at: adj.sent_at ?? now }
+    : { paid_at: adj.paid_at ?? now, paid_by: who, paid_method: method }
+  if (step === 'paid' && adj.paid_at) return Response.json({ error: 'Ya estaba cobrado' }, { status: 409 })
+  const { error } = await supa.from('delivery_adjustments').update(update).eq('id', adjustmentId)
+  if (error) return Response.json({ error: 'No se pudo guardar' }, { status: 500 })
+  return Response.json({ ok: true, update })
+}
+
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null)
   if (!body) return Response.json({ error: 'Invalid body' }, { status: 400 })
+  if (body.action === 'delivery_adjust') return createAdjustment(req, body)
+  if (body.action === 'delivery_adjust_sent') return adjustmentStep(req, body, 'sent')
+  if (body.action === 'delivery_adjust_paid') return adjustmentStep(req, body, 'paid')
+  if (body.action === 'delivery_adjust_cancel') return adjustmentStep(req, body, 'cancel')
   if (body.action === 'set_payment') return setPayment(req, body)
   if (body.action === 'cxc_collect') return collectCxc(req, body)
   if (body.action === 'set_store_closed') return setStoreClosed(req, body)

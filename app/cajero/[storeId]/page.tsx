@@ -42,6 +42,15 @@ type Order = {
   cxc_collected_method?: string | null
 }
 
+/** the delivery of an order: who took it and what it cost by the zone of the customer's pin */
+type DeliveryInfo = { id: string; order_id: string; driver_id: string | null; driver: string | null; zone: string | null; fee: number }
+type ZoneInfo = { id: string; name: string; fee: number }
+/** a delivery adjustment: the difference charged to a customer who put the pin in the wrong spot, credited to the driver */
+type Adjustment = {
+  id: string; order_id: string; driver_id: string; driver_name?: string | null; amount: number; paid_fee: number | null; real_zone: string | null; reason: string | null
+  created_by: string | null; created_at: string; sent_at: string | null; paid_at: string | null; paid_by: string | null; paid_method: string | null
+}
+
 type SelectedOptions = {
   variables?: Record<string, string[] | string>
   color?: string
@@ -190,6 +199,16 @@ export default function CajeroPage() {
   const [cxcCollect, setCxcCollect] = useState<{ order: Order; method: string } | null>(null)
   const [cxcSaving, setCxcSaving]   = useState(false)
   const [cxcError, setCxcError]     = useState('')
+  // deliveries of the last days, the zones, and the delivery adjustments (unpaid ones whatever their date)
+  const [deliveries, setDeliveries]   = useState<DeliveryInfo[]>([])
+  const [zones, setZones]             = useState<ZoneInfo[]>([])
+  const [adjustments, setAdjustments] = useState<Adjustment[]>([])
+  // the adjustment editor: the order, the zone it really is, the difference and why; `made` once it is saved
+  const [adjEdit, setAdjEdit]         = useState<{ order: Order; delivery: DeliveryInfo; zoneId: string; amount: string; reason: string; made: Adjustment | null } | null>(null)
+  const [adjSaving, setAdjSaving]     = useState(false)
+  const [adjError, setAdjError]       = useState('')
+  // an adjustment being marked paid, and how
+  const [adjPay, setAdjPay]           = useState<{ adj: Adjustment; method: string } | null>(null)
   const [lastUpdate, setLastUpdate] = useState<Date>(new Date())
   const [bcvRate, setBcvRate]       = useState<number>(0)
   const [lightbox, setLightbox]     = useState<string | null>(null)
@@ -225,6 +244,9 @@ export default function CajeroPage() {
       setCxcInSales(json.store?.cxcInSales !== false)
       setStoreState({ open: json.store?.open !== false, reason: json.store?.closedReason ?? null, by: json.store?.closedBy ?? null, at: json.store?.closedAt ?? null })
       setShift(json.shift ?? null)
+      setDeliveries(json.deliveries ?? [])
+      setZones(json.zones ?? [])
+      setAdjustments(json.adjustments ?? [])
       setLastUpdate(new Date())
       return { ok: true }
     } catch {
@@ -557,6 +579,92 @@ export default function CajeroPage() {
     }
   }
 
+  // ── Delivery adjustment: the customer's pin was in the wrong spot, so they paid too little for the delivery ──
+  // The difference is sent to the customer and credited in full to the driver who took the delivery
+  function openAdjust(order: Order, delivery: DeliveryInfo, e?: React.MouseEvent) {
+    e?.stopPropagation()
+    setAdjError('')
+    setAdjEdit({ order, delivery, zoneId: '', amount: '', reason: '', made: null })
+  }
+
+  // choosing the zone it really is fills in the difference with what that zone costs over what was paid
+  function pickAdjustZone(zoneId: string) {
+    setAdjEdit(a => {
+      if (!a) return a
+      const zone = zones.find(z => z.id === zoneId)
+      const diff = zone ? round2(zone.fee - a.delivery.fee) : 0
+      return { ...a, zoneId, amount: diff > 0 ? diff.toFixed(2) : '', reason: zone ? `Ubicaci\u00f3n en el mapa: la zona real es ${zone.name}` : a.reason }
+    })
+  }
+
+  async function postAdjust(body: Record<string, unknown>) {
+    const pin = sessionStorage.getItem(SESSION_KEY(storeId)) ?? ''
+    const res = await fetch('/api/caja', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-cajero-pin': pin },
+      body: JSON.stringify({ ...body, storeId, verifiedBy: cajeraName }),
+    })
+    const json = await res.json().catch(() => ({}))
+    return { ok: res.ok, json }
+  }
+
+  async function saveAdjust() {
+    if (!adjEdit) return
+    const amount = num(adjEdit.amount)
+    if (!(amount > 0)) { setAdjError('Escribe la diferencia a cobrar'); return }
+    setAdjSaving(true); setAdjError('')
+    try {
+      const zone = zones.find(z => z.id === adjEdit.zoneId)
+      const { ok, json } = await postAdjust({ action: 'delivery_adjust', orderId: adjEdit.order.id, amount, reason: adjEdit.reason, realZone: zone?.name })
+      if (!ok) { setAdjError(json.error ?? 'No se pudo guardar el ajuste'); return }
+      setAdjustments(prev => [json.adjustment as Adjustment, ...prev])
+      setAdjEdit(a => a && { ...a, made: json.adjustment as Adjustment })
+    } catch {
+      setAdjError('Error de conexion. Intentalo de nuevo.')
+    } finally {
+      setAdjSaving(false)
+    }
+  }
+
+  // the WhatsApp message with the difference to pay
+  function adjustMessage(a: Adjustment) {
+    const o = orders.find(x => x.id === a.order_id)
+    const bs = bcvRate > 0 ? ` (Bs ${(a.amount * bcvRate).toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} al cambio de hoy)` : ''
+    return `Hola ${o?.customer_name ?? ''}, te escribimos de ${storeName}. La ubicaci\u00f3n que marcaste en el mapa para tu pedido${o?.order_number != null ? ` #${o.order_number}` : ''} qued\u00f3 en otra zona de delivery${a.real_zone ? ` (${a.real_zone})` : ''}, por eso el delivery te sali\u00f3 m\u00e1s barato. Falta la diferencia: $${a.amount.toFixed(2)}${bs}. Resp\u00f3ndenos por aqu\u00ed para coordinar el pago. \u00a1Gracias!`
+  }
+
+  async function adjustSent(a: Adjustment) {
+    if (a.sent_at) return
+    const { ok, json } = await postAdjust({ action: 'delivery_adjust_sent', adjustmentId: a.id })
+    if (ok) {
+      setAdjustments(prev => prev.map(x => x.id === a.id ? { ...x, ...json.update } : x))
+      setAdjEdit(e => (e?.made?.id === a.id ? { ...e, made: { ...e.made, ...json.update } } : e))
+    }
+  }
+
+  async function adjustPaid() {
+    if (!adjPay) return
+    setAdjSaving(true); setAdjError('')
+    try {
+      const { ok, json } = await postAdjust({ action: 'delivery_adjust_paid', adjustmentId: adjPay.adj.id, method: adjPay.method })
+      if (!ok) { setAdjError(json.error ?? 'No se pudo guardar'); return }
+      setAdjustments(prev => prev.map(x => x.id === adjPay.adj.id ? { ...x, ...json.update } : x))
+      setAdjPay(null)
+    } catch {
+      setAdjError('Error de conexion. Intentalo de nuevo.')
+    } finally {
+      setAdjSaving(false)
+    }
+  }
+
+  async function adjustCancel(a: Adjustment) {
+    if (!confirm(`Quitar el ajuste de $${a.amount.toFixed(2)}? Deja de sumarse al despachador.`)) return
+    const { ok, json } = await postAdjust({ action: 'delivery_adjust_cancel', adjustmentId: a.id })
+    if (!ok) { alert(json.error ?? 'No se pudo quitar el ajuste'); return }
+    setAdjustments(prev => prev.filter(x => x.id !== a.id))
+    setAdjEdit(null)
+  }
+
   async function openOrder(order: Order, e?: React.MouseEvent) {
     e?.stopPropagation()
     setOrderView({ order, items: null, notes: null, deliveryType: order.delivery_type, error: '' })
@@ -797,6 +905,11 @@ export default function CajeroPage() {
   const fmtU = (n: number) => (payFig?.bs ? `Bs ${n.toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : `$${n.toFixed(2)}`)
   // the cash of today: handed over, and what became of the excess
   const cashToday = cashHandlingTotals(todayOrders)
+  // delivery adjustments: what is still to be charged to customers, and what of it was recently paid
+  const deliveryOf = new Map(deliveries.map(d => [d.order_id, d]))
+  const adjOpen = adjustments.filter(a => !a.paid_at)
+  const adjPaid = adjustments.filter(a => a.paid_at)
+  const adjCustomer = (a: Adjustment) => orders.find(o => o.id === a.order_id)
 
   return (
     <div className="cj-root" onContextMenu={e => e.preventDefault()} style={{ userSelect: 'none' }}>
@@ -966,6 +1079,55 @@ export default function CajeroPage() {
         </div>
       )}
 
+      {/* DELIVERY ADJUSTMENTS: the difference charged to customers whose pin was in the wrong spot */}
+      {adjustments.length > 0 && (
+        <div className="cj-adj">
+          <div className="cj-adj-head">
+            <div className="cj-adj-title">Ajustes de delivery</div>
+            <div className="cj-adj-total">{adjOpen.length > 0 ? `$${adjOpen.reduce((s, a) => s + a.amount, 0).toFixed(2)} por cobrar · ${adjOpen.length}` : 'Todo cobrado'}</div>
+          </div>
+          {adjOpen.map(a => {
+            const o = adjCustomer(a)
+            return (
+              <div key={a.id} className="cj-adj-row">
+                <div className="cj-adj-main">
+                  <div className="cj-adj-name">{o?.customer_name ?? 'Cliente'}{o?.order_number != null ? <span> · #{o.order_number}</span> : null}</div>
+                  <div className="cj-adj-meta">
+                    Se le suma a <b>{a.driver_name ?? 'el despachador'}</b>{a.real_zone ? <> · zona real {a.real_zone}</> : null} · {a.sent_at ? `enviado ${when(a.sent_at)}` : 'sin enviar al cliente'}
+                  </div>
+                </div>
+                <div className="cj-adj-side">
+                  <div className="cj-adj-amount">${a.amount.toFixed(2)}</div>
+                  <div className="cj-adj-actions">
+                    {o?.customer_phone ? (
+                      <a className="cj-cxc-btn" href={whatsappUrl(o.customer_phone, adjustMessage(a))} target="_blank" rel="noopener noreferrer" onClick={() => adjustSent(a)}>
+                        {a.sent_at ? 'Reenviar' : 'Enviar al cliente'}
+                      </a>
+                    ) : <span className="cj-adj-meta">Sin tel&eacute;fono</span>}
+                    <button className="cj-note-btn" onClick={() => { setAdjError(''); setAdjPay({ adj: a, method: 'Pago M\u00f3vil' }) }}>Cobrado</button>
+                    <button className="cj-note-btn" onClick={() => adjustCancel(a)}>Quitar</button>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+          {adjPaid.length > 0 && (
+            <details className="cj-cxc-done">
+              <summary>Cobrados &middot; {adjPaid.length}</summary>
+              {adjPaid.map(a => (
+                <div key={a.id} className="cj-adj-row cj-adj-row--done">
+                  <div className="cj-adj-main">
+                    <div className="cj-adj-name">{adjCustomer(a)?.customer_name ?? 'Cliente'}</div>
+                    <div className="cj-adj-meta">Cobrado por <b>{a.paid_by ?? 'Caja'}</b> &middot; {a.paid_method}{a.paid_at ? <> &middot; {when(a.paid_at)}</> : null}</div>
+                  </div>
+                  <div className="cj-adj-side"><div className="cj-adj-amount">${a.amount.toFixed(2)}</div></div>
+                </div>
+              ))}
+            </details>
+          )}
+        </div>
+      )}
+
       {/* ORDER LIST */}
       <div className="cj-view">
         <div className="cj-list-header">
@@ -1110,6 +1272,11 @@ export default function CajeroPage() {
                           : <>CXC <b>${Number(order.cxc_amount).toFixed(2)}</b> por cobrar · puesta por <b>{order.cxc_by ?? 'Caja'}</b>{order.cxc_at ? <> · {when(order.cxc_at)}</> : null}</>}
                       </div>
                     )}
+                    {adjustments.filter(a => a.order_id === order.id).map(a => (
+                      <div key={a.id} className={`cj-adj-badge${a.paid_at ? ' done' : ''}`}>
+                        Ajuste de delivery <b>${a.amount.toFixed(2)}</b> &middot; {a.paid_at ? 'cobrado' : 'por cobrar'}{a.driver_name ? <> &middot; para {a.driver_name}</> : null}
+                      </div>
+                    ))}
                     {order.payment_verified_by ? (
                       <div className="cj-footer-row">
                         <div className="cj-verified-badge">
@@ -1139,6 +1306,9 @@ export default function CajeroPage() {
                     )}
                     <div className="cj-footer-links">
                       <button className="cj-note-btn" onClick={e => openOrder(order, e)}>Ver pedido</button>
+                      {deliveryOf.get(order.id) && (
+                        <button className="cj-note-btn" onClick={e => openAdjust(order, deliveryOf.get(order.id)!, e)}>Ajuste de delivery</button>
+                      )}
                       <button className="cj-note-btn" onClick={e => openNoteEditor(order, e)}>
                         {order.payment_note ? 'Editar nota' : '+ Agregar nota'}
                       </button>
@@ -1281,6 +1451,100 @@ export default function CajeroPage() {
               <button className="cj-modal-save" disabled={paySaving || Math.abs(payRemaining) >= 0.01} onClick={savePayment}>
                 {paySaving ? 'Guardando...' : 'Guardar pago'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DELIVERY ADJUSTMENT EDITOR: the real zone, the difference to charge and the message to the customer */}
+      {adjEdit && (
+        <div className="cj-modal" onClick={() => { if (!adjSaving) setAdjEdit(null) }}>
+          <div className="cj-modal-card" onClick={e => e.stopPropagation()}>
+            <div className="cj-modal-title">Ajuste de delivery</div>
+            <div className="cj-modal-sub">
+              {adjEdit.order.customer_name}{adjEdit.order.order_number != null ? ` · #${adjEdit.order.order_number}` : ''}
+              {' · '}Delivery pagado <strong>${adjEdit.delivery.fee.toFixed(2)}</strong>{adjEdit.delivery.zone ? ` (${adjEdit.delivery.zone})` : ''}
+            </div>
+
+            {!adjEdit.made ? (
+              <>
+                <div className="cj-adj-note">
+                  Si el cliente marc&oacute; mal su ubicaci&oacute;n y pag&oacute; de menos, cobra la diferencia. Se le env&iacute;a al cliente y se suma completa a {adjEdit.delivery.driver ?? 'su despachador'}.
+                </div>
+                {!adjEdit.delivery.driver_id && (
+                  <div className="cj-pin-error">Este delivery no tiene despachador. As&iacute;gnalo primero: el ajuste se le suma a &eacute;l.</div>
+                )}
+                <label className="cj-adj-label">Zona real de la entrega</label>
+                <select className="cj-pay-select cj-adj-field" value={adjEdit.zoneId} onChange={e => pickAdjustZone(e.target.value)}>
+                  <option value="">Elegir zona&hellip;</option>
+                  {zones.map(z => <option key={z.id} value={z.id}>{z.name} &middot; ${z.fee.toFixed(2)}</option>)}
+                </select>
+                <label className="cj-adj-label">Diferencia a cobrar</label>
+                <div className="cj-pay-amount-wrap">
+                  <span>$</span>
+                  <input
+                    className="cj-pay-input"
+                    inputMode="decimal"
+                    value={adjEdit.amount}
+                    onChange={e => setAdjEdit(a => a && { ...a, amount: e.target.value.replace(/[^\d.,]/g, '') })}
+                    placeholder="0.00"
+                    autoComplete="off"
+                  />
+                </div>
+                {num(adjEdit.amount) > 0 && bcvRate > 0 && (
+                  <div className="cj-pay-guide" style={{ marginTop: 6 }}>Son <strong>Bs {(num(adjEdit.amount) * bcvRate).toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong> al cambio de hoy</div>
+                )}
+                <label className="cj-adj-label">Motivo (opcional)</label>
+                <input
+                  className="cj-pay-select cj-adj-field"
+                  value={adjEdit.reason}
+                  maxLength={200}
+                  onChange={e => setAdjEdit(a => a && { ...a, reason: e.target.value })}
+                  placeholder="Ubicación marcada en otra zona"
+                  autoComplete="off"
+                />
+                {adjError && <div className="cj-pin-error">{adjError}</div>}
+                <div className="cj-modal-actions">
+                  <button className="cj-modal-cancel" disabled={adjSaving} onClick={() => setAdjEdit(null)}>Cancelar</button>
+                  <button className="cj-modal-save" disabled={adjSaving || !adjEdit.delivery.driver_id || !(num(adjEdit.amount) > 0)} onClick={saveAdjust}>
+                    {adjSaving ? 'Guardando...' : 'Crear ajuste'}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="cj-adj-done">
+                  Ajuste de <strong>${adjEdit.made.amount.toFixed(2)}</strong> creado. Ya se le sum&oacute; a <strong>{adjEdit.made.driver_name ?? 'el despachador'}</strong>.
+                </div>
+                {adjEdit.order.customer_phone ? (
+                  <a className="cj-modal-save cj-adj-send" href={whatsappUrl(adjEdit.order.customer_phone, adjustMessage(adjEdit.made))} target="_blank" rel="noopener noreferrer" onClick={() => adjustSent(adjEdit.made!)}>
+                    {adjEdit.made.sent_at ? 'Reenviar al cliente por WhatsApp' : 'Enviar al cliente por WhatsApp'}
+                  </a>
+                ) : <div className="cj-modal-note">El cliente no dej&oacute; tel&eacute;fono: av&iacute;sale por otro medio.</div>}
+                <div className="cj-modal-actions">
+                  <button className="cj-modal-cancel" onClick={() => adjustCancel(adjEdit.made!)}>Quitar ajuste</button>
+                  <button className="cj-modal-cancel" onClick={() => setAdjEdit(null)}>Cerrar</button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* DELIVERY ADJUSTMENT PAID: how the customer paid the difference */}
+      {adjPay && (
+        <div className="cj-modal" onClick={() => { if (!adjSaving) setAdjPay(null) }}>
+          <div className="cj-modal-card" onClick={e => e.stopPropagation()}>
+            <div className="cj-modal-title">Ajuste cobrado</div>
+            <div className="cj-modal-sub">{adjCustomer(adjPay.adj)?.customer_name ?? 'Cliente'} &middot; <strong>${adjPay.adj.amount.toFixed(2)}</strong></div>
+            <label className="cj-adj-label">&iquest;C&oacute;mo pag&oacute;?</label>
+            <select className="cj-pay-select cj-adj-field" value={adjPay.method} onChange={e => setAdjPay(p => p && { ...p, method: e.target.value })}>
+              {COLLECT_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
+            </select>
+            {adjError && <div className="cj-pin-error">{adjError}</div>}
+            <div className="cj-modal-actions">
+              <button className="cj-modal-cancel" disabled={adjSaving} onClick={() => setAdjPay(null)}>Cancelar</button>
+              <button className="cj-modal-save" disabled={adjSaving} onClick={adjustPaid}>{adjSaving ? 'Guardando...' : 'Marcar cobrado'}</button>
             </div>
           </div>
         </div>

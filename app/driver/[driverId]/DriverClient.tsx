@@ -116,6 +116,7 @@ type DaySheet = {
   deliveries: number
   earned: number
   list: { id: string; customer_name: string; delivered_at: string; fee: number; zone: string | null }[]
+  adjustments?: { id: string; customer_name: string; created_at: string; amount: number; reason: string | null }[]
 }
 const money = (n: number, currency: string) =>
   `${currency === 'EUR' ? '€' : '$'}${n.toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -1045,6 +1046,22 @@ export default function DriverClient({
                     </div>
                   ))}
                 </div>
+                {!!day.adjustments?.length && (
+                  <div className="dsp-day-section">
+                    <div className="dsp-day-section-title">Ajustes de delivery</div>
+                    {day.adjustments.map(a => (
+                      <div key={a.id} className="dsp-day-row">
+                        <span className="dsp-day-row-main">
+                          <span className="dsp-day-row-name">{a.customer_name}</span>
+                          <span className="dsp-day-row-meta">
+                            {new Date(a.created_at).toLocaleTimeString('es', { hour: 'numeric', minute: '2-digit' })}{a.reason ? ` · ${a.reason}` : ''}
+                          </span>
+                        </span>
+                        <span className="dsp-day-row-val">+{money(a.amount, day.currency)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

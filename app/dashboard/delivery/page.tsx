@@ -215,6 +215,13 @@ export default function DeliveryPage() {
 
   // Copy state
   const [copied, setCopied] = useState(false)
+  // Delivery adjustments (a wrong pin on the map, charged afterwards from Caja), credited to the driver
+  type Adjustment = {
+    id: string; driver_id: string; amount: number; reason: string | null; real_zone: string | null
+    created_at: string; paid_at: string | null; paid_method: string | null
+    order: { customer_name: string; order_number: number | null } | null
+  }
+  const [adjustments, setAdjustments] = useState<Adjustment[]>([])
 
   const trackUrl = (id: string) => `${BASE_URL}/delivery/${id}`
 
@@ -225,13 +232,17 @@ export default function DeliveryPage() {
   }
 
   const loadData = useCallback(async (sid: string) => {
-    const [{ data: dels }, { data: drvs }, { data: locs }, { data: zns }, { data: storeRow }] = await Promise.all([
+    const [{ data: dels }, { data: drvs }, { data: locs }, { data: zns }, { data: storeRow }, { data: adjs }] = await Promise.all([
       supabase.from('deliveries').select('*, driver:driver_id(id,name,phone,is_active), zone:zone_id(id,name,fee,color)').eq('store_id', sid).order('created_at', { ascending: false }).limit(300),
       supabase.from('delivery_drivers').select('*').eq('store_id', sid).order('name'),
       supabase.from('driver_locations').select('*').eq('store_id', sid),
       supabase.from('delivery_zones').select('*').eq('store_id', sid).order('created_at'),
       supabase.from('stores').select('checkout_settings').eq('id', sid).maybeSingle(),
+      supabase.from('delivery_adjustments')
+        .select('id, driver_id, amount, reason, real_zone, created_at, paid_at, paid_method, order:order_id(customer_name, order_number)')
+        .eq('store_id', sid).order('created_at', { ascending: false }).limit(100),
     ])
+    setAdjustments(((adjs ?? []) as unknown as Adjustment[]).map(a => ({ ...a, amount: Number(a.amount) })))
     setDeliveries((dels as Delivery[]) ?? [])
     setDrivers(drvs ?? [])
     setDriverLocations((locs as DriverLocation[]) ?? [])
@@ -962,7 +973,7 @@ export default function DeliveryPage() {
                 const todayZoneFeeTotal = todayDrv.reduce((s, d) => {
                   const z = zoneForCoords(d.customer_lat, d.customer_lng, zones) ?? d.zone
                   return s + driverShare(Number(z?.fee ?? d.driver_fee) || 0)
-                }, 0)
+                }, 0) + adjustments.filter(a => a.driver_id === drv.id && isToday(a.created_at)).reduce((s, a) => s + a.amount, 0)
                 const busy = inRoute.find(d => d.driver_id === drv.id)
                 const loc = driverLocations.find(d => d.driver_id === drv.id)
                 const gpsActive = loc?.is_sharing && (Date.now() - new Date(loc.updated_at).getTime()) < 300_000
@@ -1307,6 +1318,7 @@ export default function DeliveryPage() {
             const todayDone = todayDels.filter(d => d.status === 'delivered' && d.driver_id)
             const todayFee = (d: Delivery) => driverShare(Number((zoneForCoords(d.customer_lat, d.customer_lng, zones) ?? d.zone)?.fee ?? d.driver_fee) || 0)
             const todayTotal = todayDone.reduce((s, d) => s + todayFee(d), 0)
+              + adjustments.filter(a => isToday(a.created_at)).reduce((s, a) => s + a.amount, 0)
 
             const perDriver = Object.values(unpaid.reduce<Record<string, { driver_id: string; days: number; deliveries: number; fees: number }>>((acc, c) => {
               const a = acc[c.driver_id] ??= { driver_id: c.driver_id, days: 0, deliveries: 0, fees: 0 }
@@ -1398,6 +1410,27 @@ export default function DeliveryPage() {
                       </div>
                     )
                   })}
+                </div>
+
+                <div className="dv-settle-section">
+                  <div className="dv-settle-section-title">Ajustes de delivery</div>
+                  <div className="dv-settle-note">
+                    Cuando un cliente marca mal su ubicación y paga de menos, la caja le cobra la diferencia. Ese ajuste se le suma completo al despachador del delivery, aparte del delivery de la página.
+                  </div>
+                  {adjustments.length === 0 ? (
+                    <div className="dv-settle-empty">Todavía no hay ajustes.</div>
+                  ) : adjustments.map(a => (
+                    <div key={a.id} className="dv-settle-day-row">
+                      <span>
+                        {a.order?.customer_name ?? 'Cliente'}{a.order?.order_number != null ? ` · #${a.order.order_number}` : ''}
+                        <span className="dv-settle-muted"> · {driverOf(a.driver_id)?.name ?? 'Despachador eliminado'} · {new Date(a.created_at).toLocaleDateString('es', { day: 'numeric', month: 'short' })}{a.real_zone ? ` · ${a.real_zone}` : ''}</span>
+                      </span>
+                      <span className="dv-settle-day-right">
+                        +{money(a.amount)}
+                        <span className={`dv-chip ${a.paid_at ? 'delivered' : 'ongoing'}`}>{a.paid_at ? `Cobrado${a.paid_method ? ` · ${a.paid_method}` : ''}` : 'Sin cobrar al cliente'}</span>
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </>
             )

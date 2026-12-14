@@ -152,9 +152,17 @@ export async function GET(req: Request) {
   })
   const currency = (driver.stores as unknown as { store_currency: string | null } | null)?.store_currency ?? 'USD'
 
+  // Delivery adjustments made today (a wrong pin on the map): credited in full, no commission
+  const { data: adjRows } = await supa.from('delivery_adjustments')
+    .select('id, amount, reason, created_at, order:order_id(customer_name)')
+    .eq('driver_id', driverId).gte('created_at', todayStart.toISOString()).order('created_at', { ascending: false })
+  const adjustments = ((adjRows ?? []) as unknown as { id: string; amount: number; reason: string | null; created_at: string; order: { customer_name: string } | null }[])
+    .map(a => ({ id: a.id, customer_name: a.order?.customer_name ?? '', created_at: a.created_at, amount: Number(a.amount), reason: a.reason }))
+  earned += adjustments.reduce((s, a) => s + a.amount, 0)
+
 
   return Response.json({
     todayCount, totalCount: count ?? 0, todayZoneFee, totalZoneFee, zoneBreakdown,
-    today: { currency, deliveries: day.length, earned: Math.round(earned * 100) / 100, list: day },
+    today: { currency, deliveries: day.length, earned: Math.round(earned * 100) / 100, list: day, adjustments },
   }, { headers: { 'Cache-Control': 'no-store' } })
 }

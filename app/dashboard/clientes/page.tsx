@@ -4,6 +4,7 @@ import { useEffect, useState, useMemo } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useDashboardStore } from '../../lib/DashboardStoreProvider'
 import LyteLeafLoader from '../../components/LyteLeafLoader'
+import { matchZone, feeForDelivery, type FeeZone } from '../../lib/deliveryFees'
 import './clientes.css'
 
 interface Customer {
@@ -24,6 +25,8 @@ interface Order {
   customer_notes: string | null
   payment_method: string | null
   items: { product_name: string; quantity: number; subtotal: number }[]
+  /** the delivery of the order: what it costs, its zone and who took it */
+  delivery?: { fee: number; zone: string | null; driver: string | null } | null
 }
 
 type SortKey = 'recent' | 'spent' | 'orders' | 'name'
@@ -136,6 +139,27 @@ export default function ClientesPage() {
 
     const { data: rows } = await query
 
+    // the deliveries of those orders: the fee is worked out as in Delivery (zone of the customer's pin)
+    const ids = (rows ?? []).map((o: Record<string, unknown>) => o.id as string)
+    const [{ data: dels }, { data: zoneRows }] = ids.length
+      ? await Promise.all([
+          supabase.from('deliveries')
+            .select('order_id, driver_fee, customer_lat, customer_lng, zone_id, zone:zone_id(name), driver:driver_id(name)')
+            .in('order_id', ids),
+          supabase.from('delivery_zones').select('id, name, fee, color, center_lat, center_lng, radius_m').eq('store_id', storeId),
+        ])
+      : [{ data: [] }, { data: [] }]
+    const zones = (zoneRows ?? []) as FeeZone[]
+    const deliveryOf = new Map<string, Order['delivery']>()
+    for (const d of (dels ?? []) as unknown as { order_id: string; driver_fee: number | null; customer_lat: number | null; customer_lng: number | null; zone_id: string | null; zone: { name: string } | null; driver: { name: string } | null }[]) {
+      const zone = matchZone(d, zones)
+      deliveryOf.set(d.order_id, {
+        fee: feeForDelivery(d, zone, zones),
+        zone: zone?.name ?? d.zone?.name ?? null,
+        driver: d.driver?.name ?? null,
+      })
+    }
+
     setOrders((rows ?? []).map((o: Record<string, unknown>) => ({
       id: o.id as string,
       created_at: o.created_at as string,
@@ -144,6 +168,7 @@ export default function ClientesPage() {
       customer_notes: o.customer_notes as string | null,
       payment_method: o.payment_method as string | null,
       items: (o.order_items as { product_name: string; quantity: number; subtotal: number }[]) ?? [],
+      delivery: deliveryOf.get(o.id as string) ?? null,
     })))
     setOrdersLoading(false)
   }
@@ -354,6 +379,12 @@ export default function ClientesPage() {
                     <span>${Number(item.subtotal).toFixed(2)}</span>
                   </div>
                 ))}
+                {o.delivery && (
+                  <div style={{ fontSize: 12, color: '#475569', marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: '2px 10px' }}>
+                    <span>Delivery{o.delivery.zone ? ` (${o.delivery.zone})` : ''}: <b>${o.delivery.fee.toFixed(2)}</b></span>
+                    <span>Despachador: <b>{o.delivery.driver ?? 'Sin asignar'}</b></span>
+                  </div>
+                )}
                 {o.payment_method && (
                   <div style={{ fontSize: 11, color: '#94A3B8', marginTop: 4 }}>Pago: {o.payment_method}</div>
                 )}

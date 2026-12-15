@@ -304,6 +304,14 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             <>
               <div className="db-store-popover-backdrop" onClick={() => setStorePopoverOpen(false)} />
               <div className="db-store-popover">
+                {stores.length > 1 && (
+                  <>
+                    <Link href="/dashboard/global" className="db-store-popover-action" style={{ fontWeight: 700 }} onClick={() => setStorePopoverOpen(false)}>
+                      Vista global · todas las sedes
+                    </Link>
+                    <div className="db-store-popover-divider" />
+                  </>
+                )}
                 {stores.filter(s => !s.parent_store_id).map(top => (
                   <div key={top.id}>
                     <button
@@ -357,6 +365,16 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               </Link>
             )
           })}
+
+          {/* All the sedes together (only with more than one) */}
+          {stores.length > 1 && (
+            <Link href="/dashboard/global" className={`db-nav-item${pathname.startsWith('/dashboard/global') ? ' active' : ''}`}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3a14 14 0 010 18M12 3a14 14 0 000 18" />
+              </svg>
+              Vista global
+            </Link>
+          )}
 
           {/* Caja */}
           <Link

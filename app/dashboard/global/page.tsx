@@ -6,67 +6,28 @@ import Link from 'next/link'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { useDashboardStore } from '../../lib/DashboardStoreProvider'
-import { storeOpenState, type CloseSettings, type OperatingHours } from '../../lib/storeHours'
+import { useSedes, fmtMoney as fmt, agoText as ago, type Period } from '../../lib/globalSedes'
 import LyteLeafLoader from '../../components/LyteLeafLoader'
 import './global.css'
 
 // The global dashboard: every sede (store and branch) of the owner side by side, with what they sell,
 // what is in each queue now, and the best sellers of all of them together.
 
-type DayRow = { store_id: string; day: string; orders: number; sold: number }
-type Live = { store_id: string; in_queue: number; last_order_at: string | null }
-type StoreInfo = { id: string; store_currency: string | null; checkout_settings: CloseSettings | null; operating_hours: OperatingHours | null }
 type Top = { product_name: string; qty: number; total: number }
-type Period = 1 | 7 | 30
 
 const PERIODS: { id: Period; label: string }[] = [{ id: 1, label: 'Hoy' }, { id: 7, label: '7 días' }, { id: 30, label: '30 días' }]
-const COLORS = ['#1C1B3A', '#9AB7FD', '#34336B', '#F59E0B', '#10B981', '#EF4444', '#8B5CF6', '#0EA5E9']
-const SYMBOL: Record<string, string> = { USD: '$', EUR: '€' }
-
-const caracasToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
-const shiftDay = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
-const fmt = (cur: string, n: number) => `${SYMBOL[cur] ?? `${cur} `}${n.toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-const ago = (iso: string | null) => {
-  if (!iso) return 'sin pedidos'
-  const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60_000)
-  if (m < 1) return 'ahora'
-  if (m < 60) return `hace ${m} min`
-  const h = Math.floor(m / 60)
-  return h < 24 ? `hace ${h} h` : `hace ${Math.floor(h / 24)} d`
-}
 
 export default function GlobalDashboard() {
   const { user } = useAuth()
   const router = useRouter()
-  const { stores, setActiveStoreId, loading: storesLoading } = useDashboardStore()
+  const { setActiveStoreId } = useDashboardStore()
   const [period, setPeriod] = useState<Period>(7)
-  const [rows, setRows] = useState<DayRow[] | null>(null)
-  const [live, setLive] = useState<Live[]>([])
-  const [info, setInfo] = useState<StoreInfo[]>([])
+  const { stores, sedes, totals, rows, days, error, loading, orderTotal, queueTotal, openCount } = useSedes(period)
   const [top, setTop] = useState<Top[] | null>(null)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    if (!user || storesLoading) return
-    let alive = true
-    ;(async () => {
-      const [sales, status, meta] = await Promise.all([
-        supabase.rpc('owner_sales_by_day', { p_days: 30 }),
-        supabase.rpc('owner_live_status'),
-        supabase.from('stores').select('id, store_currency, checkout_settings, operating_hours').eq('owner_id', user.id),
-      ])
-      if (!alive) return
-      if (sales.error) { setError('No se pudieron cargar las ventas'); return }
-      setRows((sales.data ?? []).map((r: DayRow) => ({ ...r, sold: Number(r.sold), orders: Number(r.orders) })))
-      setLive((status.data ?? []) as Live[])
-      setInfo((meta.data ?? []) as StoreInfo[])
-    })()
-    return () => { alive = false }
-  }, [user, storesLoading])
 
   // the best sellers follow the period
   useEffect(() => {
-    if (!user || storesLoading) return
+    if (!user || loading) return
     let alive = true
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setTop(null)
@@ -74,45 +35,7 @@ export default function GlobalDashboard() {
       if (alive) setTop(((data ?? []) as Top[]).map(t => ({ ...t, qty: Number(t.qty), total: Number(t.total) })))
     })
     return () => { alive = false }
-  }, [user, storesLoading, period])
-
-  const today = caracasToday()
-  const days = useMemo(() => Array.from({ length: period }, (_, i) => shiftDay(today, i - (period - 1))), [today, period])
-
-  const sedes = useMemo(() => {
-    const color = new Map(stores.map((s, i) => [s.id, COLORS[i % COLORS.length]]))
-    const infoOf = new Map(info.map(i => [i.id, i]))
-    const liveOf = new Map(live.map(l => [l.store_id, l]))
-    const inPeriod = (rows ?? []).filter(r => days.includes(String(r.day).slice(0, 10)))
-    return stores.map(s => {
-      const mine = inPeriod.filter(r => r.store_id === s.id)
-      const i = infoOf.get(s.id)
-      const orders = mine.reduce((a, r) => a + r.orders, 0)
-      const sold = mine.reduce((a, r) => a + r.sold, 0)
-      return {
-        ...s, color: color.get(s.id) ?? COLORS[0],
-        currency: i?.store_currency ?? 'USD',
-        open: i ? storeOpenState(i.checkout_settings, i.operating_hours).open : true,
-        orders, sold, ticket: orders ? sold / orders : 0,
-        inQueue: liveOf.get(s.id)?.in_queue ?? 0, lastOrder: liveOf.get(s.id)?.last_order_at ?? null,
-        parent: s.parent_store_id ? stores.find(p => p.id === s.parent_store_id)?.name ?? null : null,
-      }
-    }).sort((a, b) => b.sold - a.sold)
-  }, [stores, info, live, rows, days])
-
-  // totals by currency (sedes in different currencies are never added together)
-  const totals = useMemo(() => {
-    const by = new Map<string, { sold: number; orders: number }>()
-    for (const s of sedes) {
-      const t = by.get(s.currency) ?? { sold: 0, orders: 0 }
-      t.sold += s.sold; t.orders += s.orders
-      by.set(s.currency, t)
-    }
-    return by
-  }, [sedes])
-  const orderTotal = sedes.reduce((a, s) => a + s.orders, 0)
-  const queueTotal = sedes.reduce((a, s) => a + s.inQueue, 0)
-  const openCount = sedes.filter(s => s.open).length
+  }, [user, loading, period])
 
   const chart = useMemo(() => {
     const byDay = days.map(d => {
@@ -122,7 +45,7 @@ export default function GlobalDashboard() {
     return { byDay, max: Math.max(1, ...byDay.map(d => d.total)) }
   }, [days, sedes, rows])
 
-  if (storesLoading || (!rows && !error)) return <div className="gl-center"><LyteLeafLoader size={40} /></div>
+  if (loading) return <div className="gl-center"><LyteLeafLoader size={40} /></div>
 
   if (stores.length < 2) {
     return (

@@ -666,3 +666,35 @@
 .dw-md .dw-map { height: 300px; }
 .dw-map-loading { display: flex; align-items: center; justify-content: center; height: 100%; font-size: 13px; color: #94A3B8; }
 @media (max-width: 760px) { .dw-map { height: 280px; } }
+
+/* ── Widget: all the sedes together ── */
+.dw-subkpis--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 14px; }
+.dw-sedes-extra { font-size: 15px; font-weight: 700; color: #64748B; margin-top: 2px; }
+.dw-sedes-list { display: flex; flex-direction: column; gap: 10px; }
+.dw-sede { display: flex; align-items: center; gap: 10px; }
+.dw-sede-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.dw-sede-main { flex: 1; min-width: 0; }
+.dw-sede-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; font-weight: 700; color: #0F172A; }
+.dw-sede-state { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 100px; }
+.dw-sede-state.open { background: #DCFCE7; color: #166534; }
+.dw-sede-state.closed { background: #F1F5F9; color: #64748B; }
+.dw-sede-queue { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 100px; background: #FEF3C7; color: #92400E; }
+.dw-sede-bar { height: 6px; border-radius: 100px; background: rgba(15,23,42,0.07); overflow: hidden; margin-top: 6px; }
+.dw-sede-bar span { display: block; height: 100%; border-radius: 100px; }
+.dw-sede-amt { text-align: right; flex-shrink: 0; }
+.dw-sede-amt b { display: block; font-size: 14px; font-weight: 800; color: #0F172A; font-variant-numeric: tabular-nums; }
+.dw-sede-amt small { font-size: 11px; color: #94A3B8; }
+.dw-sedes-more { display: inline-block; margin-top: 14px; font-size: 13px; font-weight: 700; color: var(--lyte-navy); text-decoration: none; }
+.dw-sedes-more:hover { text-decoration: underline; }
+/* small: just the total and the counts */
+.dw-sm .dw-sedes-list, .dw-sm .dw-sedes-extra { display: none; }
+.dw-sm .dw-subkpis--4 { grid-template-columns: 1fr 1fr; }
+.dw-sm .dw-balance { padding-bottom: 12px; }
+.dw-sm .dw-balance-value { font-size: clamp(28px, 3vw, 36px); }
+/* medium: the list stays, the bars go */
+.dw-md .dw-sede-bar { display: none; }
+@media (max-width: 760px) {
+  .dw-subkpis--4 { grid-template-columns: 1fr 1fr; }
+}
+.dw-seg button { white-space: nowrap; }
+.dw-sm .dw-head { flex-wrap: wrap; gap: 8px; }

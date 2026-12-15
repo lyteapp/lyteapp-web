@@ -7,6 +7,7 @@ import { supabase } from '../lib/supabase'
 import { soldAmount, CXC } from '../lib/cxc'
 import { fetchCxcInSales } from '../lib/cxcSetting'
 import { useOrdersTick } from '../lib/useOrdersLive'
+import { useSedes, fmtMoney, currencySymbol, type Period } from '../lib/globalSedes'
 
 // The live delivery map (same one as the Delivery section), loaded only
 // when its widget is on the home
@@ -144,11 +145,11 @@ function Summary({ storeId }: WidgetProps) {
 }
 
 // "$1,234" big with ".56" small, counting up
-function Balance({ value }: { value: number }) {
+function Balance({ value, cur = '$' }: { value: number; cur?: string }) {
   const v = useCountUp(value, 1300)
   const whole = Math.floor(v)
   const cents = String(Math.floor((v - whole) * 100 + 1e-6)).padStart(2, '0')
-  return <><span className="dw-cur">$</span>{whole.toLocaleString('en')}<span className="dw-cents">.{cents}</span></>
+  return <><span className="dw-cur">{cur}</span>{whole.toLocaleString('en')}<span className="dw-cents">.{cents}</span></>
 }
 
 // ── Pedidos en curso ─────────────────────────────────────────────────────
@@ -586,10 +587,77 @@ function DeliveryMap({ storeId }: WidgetProps) {
   )
 }
 
+// ── Todas las sedes (ventas de todas las sedes del dueño juntas) ─────────
+function AllSedes() {
+  const [period, setPeriod] = useState<Period>(1)
+  const g = useSedes(period, 60_000)
+  const label = period === 1 ? 'Hoy' : period === 7 ? 'Últimos 7 días' : 'Últimos 30 días'
+  if (g.loading) return <><Head title="Todas las sedes" /><Empty>Cargando…</Empty></>
+  if (g.stores.length < 2) {
+    return (
+      <>
+        <Head title="Todas las sedes" href="/dashboard/tienda/nueva" link="Crear sede" />
+        <Empty>Aún tienes una sola sede. Cuando crees otra, aquí verás todas juntas.</Empty>
+      </>
+    )
+  }
+  const totals = [...g.totals.entries()]
+  const [mainCur, main] = totals[0] ?? ['USD', { sold: 0, orders: 0 }]
+  const share = (s: { currency: string; sold: number }) => {
+    const t = g.totals.get(s.currency)?.sold ?? 0
+    return t > 0 ? (s.sold / t) * 100 : 0
+  }
+  return (
+    <>
+      <div className="dh-section-head dw-head">
+        <div className="dh-section-title">Todas las sedes<span className="dh-meta">{g.stores.length} sedes</span></div>
+        <div className="dw-seg">
+          {([1, 7, 30] as const).map(p => (
+            <button key={p} type="button" className={period === p ? 'on' : ''} onClick={() => setPeriod(p)}>{p === 1 ? 'Hoy' : `${p} d`}</button>
+          ))}
+        </div>
+      </div>
+      <div className="dw-balance">
+        <div className="dw-balance-label">Ventas · {label}</div>
+        <div className="dw-balance-value"><Balance value={main.sold} cur={currencySymbol(mainCur)} /></div>
+        {totals.slice(1).map(([cur, t]) => <div key={cur} className="dw-sedes-extra">+ {fmtMoney(cur, t.sold, 'en')}</div>)}
+      </div>
+      <div className="dw-subkpis dw-subkpis--4">
+        {[
+          { k: 'Pedidos', v: <Num value={g.orderTotal} /> },
+          { k: 'Ticket prom.', v: <>{fmtMoney(mainCur, main.orders ? main.sold / main.orders : 0, 'en')}</> },
+          { k: 'En cola', v: <Num value={g.queueTotal} /> },
+          { k: 'Abiertas', v: <>{g.openCount}/{g.sedes.length}</> },
+        ].map(x => (
+          <div key={x.k} className="dw-subkpi"><span>{x.k}</span><b>{x.v}</b></div>
+        ))}
+      </div>
+      <div className="dw-sedes-list">
+        {g.sedes.map(s => (
+          <div key={s.id} className="dw-sede">
+            <i className="dw-sede-dot" style={{ background: s.color }} />
+            <div className="dw-sede-main">
+              <div className="dw-sede-name">
+                {s.name}
+                <span className={`dw-sede-state ${s.open ? 'open' : 'closed'}`}>{s.open ? 'Abierta' : 'Cerrada'}</span>
+                {s.inQueue > 0 && <span className="dw-sede-queue">{s.inQueue} en cola</span>}
+              </div>
+              <div className="dw-sede-bar"><span style={{ width: `${share(s)}%`, background: s.color }} /></div>
+            </div>
+            <div className="dw-sede-amt"><b>{fmtMoney(s.currency, s.sold, 'en')}</b><small>{s.orders} {s.orders === 1 ? 'pedido' : 'pedidos'}</small></div>
+          </div>
+        ))}
+      </div>
+      <Link href="/dashboard/global" className="dw-sedes-more">Ver vista global →</Link>
+    </>
+  )
+}
+
 const I = (d: React.ReactNode) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{d}</svg>
 
 export const WIDGETS: WidgetDef[] = [
   { id: 'summary', title: 'Resumen', desc: 'Ventas, pedidos, ticket promedio y clientes nuevos del día, la semana o el mes.', size: 'lg', sizes: ['lg', 'md'], icon: I(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>), Component: Summary },
+  { id: 'all-sedes', title: 'Todas las sedes', desc: 'Las ventas, los pedidos y la cola de todas tus sedes juntas, con cada una al lado de las otras.', size: 'lg', sizes: ['lg', 'md', 'sm'], icon: I(<><circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3a14 14 0 010 18M12 3a14 14 0 000 18" /></>), Component: AllSedes },
   { id: 'active-orders', title: 'Pedidos en curso', desc: 'Los pedidos nuevos, en proceso y listos, al momento.', size: 'md', sizes: ['md', 'lg', 'sm'], icon: I(<><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" /><path d="M3 6h18" /></>), Component: ActiveOrders },
   { id: 'sales-week', title: 'Ventas de la semana', desc: 'Lo que vendiste cada día de los últimos 7 días.', size: 'md', sizes: ['md', 'lg', 'sm'], icon: I(<><rect x="3" y="12" width="4" height="8" rx="1" /><rect x="10" y="7" width="4" height="13" rx="1" /><rect x="17" y="3" width="4" height="17" rx="1" /></>), Component: SalesWeek },
   { id: 'top-products', title: 'Lo más vendido', desc: 'Tus 5 productos estrella de los últimos 30 días.', size: 'md', sizes: ['md', 'lg', 'sm'], icon: I(<path d="M12 2l3 6.5 7 .9-5.1 4.8 1.3 7L12 17.8 5.8 21.2l1.3-7L2 9.4l7-.9z" />), Component: TopProducts },

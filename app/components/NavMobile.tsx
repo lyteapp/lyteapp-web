@@ -43,6 +43,7 @@ export default function NavMobile() {
         <nav className="nav-drawer-links">
           <a href="#features" onClick={() => setOpen(false)}>{t('landing.nav.features')}</a>
           <a href="#how" onClick={() => setOpen(false)}>{t('landing.nav.how')}</a>
+          <a href="#demo" onClick={() => setOpen(false)}>{t('landing.nav.demo')}</a>
           <a href="#pricing" onClick={() => setOpen(false)}>{t('landing.nav.pricing')}</a>
           <a href="#testimonials" onClick={() => setOpen(false)}>{t('landing.nav.stories')}</a>
         </nav>

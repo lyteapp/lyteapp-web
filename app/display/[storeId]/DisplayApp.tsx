@@ -164,14 +164,14 @@ export default function DisplayApp() {
 
   // the comanda being looked at stays where it is while others arrive, change or leave
   const bodyRef = useRef<HTMLDivElement>(null)
-  const anchor = useRef<{ id: string; top: number } | null>(null)
+  const anchor = useRef<{ id: string; top: number; ready: boolean } | null>(null)
   const rememberAnchor = useCallback(() => {
     const body = bodyRef.current
     if (!body || body.scrollTop <= 0) { anchor.current = null; return }
     const boxTop = body.getBoundingClientRect().top
     for (const el of body.querySelectorAll<HTMLElement>('[data-oid]')) {
       const r = el.getBoundingClientRect()
-      if (r.bottom > boxTop + 8) { anchor.current = { id: el.dataset.oid!, top: r.top - boxTop }; return }
+      if (r.bottom > boxTop + 8) { anchor.current = { id: el.dataset.oid!, top: r.top - boxTop, ready: !!el.closest('.pd-display-section--ready') }; return }
     }
     anchor.current = null
   }, [])
@@ -181,6 +181,8 @@ export default function DisplayApp() {
     if (!body || !a) return
     const el = body.querySelector<HTMLElement>(`[data-oid="${a.id}"]`)
     if (!el) { anchor.current = null; return }
+    // a comanda just marked ready goes down to Listos: the view stays in the queue, it doesn't follow it
+    if (!a.ready && el.closest('.pd-display-section--ready')) { rememberAnchor(); return }
     const drift = el.getBoundingClientRect().top - body.getBoundingClientRect().top - a.top
     if (Math.abs(drift) > 1) body.scrollTop += drift
   })

@@ -227,14 +227,14 @@ export default function PedidosPage() {
   const displayDateRef = useRef('')
   // the kitchen display keeps the comanda being looked at where it is while others arrive, change or leave
   const displayBodyRef = useRef<HTMLDivElement>(null)
-  const displayAnchor = useRef<{ id: string; top: number } | null>(null)
+  const displayAnchor = useRef<{ id: string; top: number; ready: boolean } | null>(null)
   const rememberDisplayAnchor = useCallback(() => {
     const body = displayBodyRef.current
     if (!body || body.scrollTop <= 0) { displayAnchor.current = null; return }
     const boxTop = body.getBoundingClientRect().top
     for (const el of body.querySelectorAll<HTMLElement>('[data-oid]')) {
       const r = el.getBoundingClientRect()
-      if (r.bottom > boxTop + 8) { displayAnchor.current = { id: el.dataset.oid!, top: r.top - boxTop }; return }
+      if (r.bottom > boxTop + 8) { displayAnchor.current = { id: el.dataset.oid!, top: r.top - boxTop, ready: !!el.closest('.pd-display-section--ready') }; return }
     }
     displayAnchor.current = null
   }, [])
@@ -244,6 +244,8 @@ export default function PedidosPage() {
     if (!body || !a) return
     const el = body.querySelector<HTMLElement>(`[data-oid="${a.id}"]`)
     if (!el) { displayAnchor.current = null; return }
+    // a comanda just marked ready goes down to Listos: the view stays in the queue, it doesn't follow it
+    if (!a.ready && el.closest('.pd-display-section--ready')) { rememberDisplayAnchor(); return }
     const drift = el.getBoundingClientRect().top - body.getBoundingClientRect().top - a.top
     if (Math.abs(drift) > 1) body.scrollTop += drift
   })

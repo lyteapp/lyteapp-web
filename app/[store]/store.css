@@ -3720,3 +3720,13 @@ html.sf-kiosk-lock, html.sf-kiosk-lock body { overflow: hidden; height: 100%; }
   background: #25D366; color: white; font-size: 13px; font-weight: 700; text-decoration: none;
 }
 .sf-locconf-fee { margin-top: 10px; font-size: 15px; text-align: center; }
+
+/* A small WhatsApp button on the welcome page (optional) */
+.sf-splash-wa {
+  position: absolute; right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 40px); z-index: 4;
+  width: 46px; height: 46px; border-radius: 50%; background: #25D366; color: #fff;
+  display: flex; align-items: center; justify-content: center; text-decoration: none;
+  box-shadow: 0 4px 16px rgba(37,211,102,0.4); transition: transform 0.2s, box-shadow 0.2s;
+}
+.sf-splash-wa:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(37,211,102,0.5); }
+.sf-splash-wa svg { width: 26px; height: 26px; }

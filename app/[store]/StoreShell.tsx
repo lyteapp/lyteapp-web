@@ -716,6 +716,8 @@ type TemplateConfig = {
     imageUrl?: string | null
     bgColor?: string
     pills?: { id: string; label: string; url: string; color?: string }[]
+    /** A small WhatsApp button of the store on the welcome page */
+    whatsappBtn?: boolean
     transition?: string
     collectCustomerData?: boolean
     /** Restaurants: ask on the welcome page if it's to eat in or to take away */
@@ -4687,6 +4689,18 @@ export default function StoreShell({ store, products, categories = [], initialBc
           <div className="sf-splash-bottom">
             {collectCustomerData && !keypadRevealed ? slideBarEl : startBtnEl}
           </div>
+        )}
+        {hp.whatsappBtn && store.whatsapp && !kioskActive && (
+          <a
+            className="sf-splash-wa"
+            href={`https://wa.me/${store.whatsapp.replace(/\D/g, '')}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Escribir por WhatsApp"
+            onClick={e => e.stopPropagation()}
+          >
+            {WA_ICON}
+          </a>
         )}
         {/* in a kiosk the Lyte mark stays, but must not take anyone out of the store */}
         {kioskActive ? (

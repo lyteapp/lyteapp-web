@@ -32,8 +32,7 @@ function parse(raw: unknown): Item[] | null {
   return out
 }
 const serialize = (items: Item[]) => items.map(i => (i.size === byId.get(i.id)!.size ? i.id : `${i.id}@${i.size}`))
-// an owner with several sedes starts with the all-sedes widget right after the summary
-const defaults = (multi = false) => parse(multi ? ['summary', 'all-sedes', ...DEFAULT_WIDGETS.slice(1)] : DEFAULT_WIDGETS)!
+const defaults = () => parse(DEFAULT_WIDGETS)!
 
 const HOLD_MS = 450
 const MOVE_TOLERANCE = 10
@@ -41,8 +40,7 @@ const MOVE_TOLERANCE = 10
 export default function Dashboard() {
   const { user } = useAuth()
   const t = useT()
-  const { storeId, store, stores } = useDashboardStore()
-  const multi = stores.length > 1
+  const { storeId, store } = useDashboardStore()
   const storeSlug = store?.slug ?? ''
   const [layout, setLayout] = useState<Item[] | null>(null)
   const [editing, setEditing] = useState(false)
@@ -65,8 +63,8 @@ export default function Dashboard() {
     let local: Item[] | null = null
     try { local = parse(JSON.parse(localStorage.getItem(cacheKey) || 'null')) } catch {}
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setLayout(saved ?? local ?? defaults(multi))
-  }, [user, storeId, cacheKey, multi])
+    setLayout(saved ?? local ?? defaults())
+  }, [user, storeId, cacheKey])
 
   useEffect(() => {
     if (!storeId) return
@@ -198,7 +196,7 @@ export default function Dashboard() {
       {editing && (
         <div className="dw-editbar">
           <span>Agrega, quita, cambia el tamaño y ordena tus widgets.</span>
-          <button type="button" onClick={() => save(defaults(multi))}>Restablecer</button>
+          <button type="button" onClick={() => save(defaults())}>Restablecer</button>
         </div>
       )}
 

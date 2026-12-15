@@ -78,3 +78,63 @@
   .adm-grid { grid-template-columns: 1fr; }
   .adm-cards { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* ── Subscriptions ── */
+.adm-cards--sub { grid-template-columns: repeat(6, 1fr); }
+.adm-card--warn .adm-card-value { color: #B91C1C; }
+.adm-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+.adm-input {
+  font-family: inherit; font-size: 13px; color: #0F172A; background: #fff;
+  border: 1px solid #E2E0D9; border-radius: 9px; padding: 8px 10px; box-sizing: border-box;
+}
+.adm-input:focus { outline: none; border-color: var(--lyte-blue, #9AB7FD); }
+.adm-search { min-width: 240px; flex: 1; }
+.adm-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.adm-pill {
+  font-family: inherit; font-size: 12.5px; font-weight: 600; color: #475569; background: #fff;
+  border: 1px solid #E2E0D9; border-radius: 100px; padding: 6px 12px; cursor: pointer;
+}
+.adm-pill span { margin-left: 6px; color: #94A3B8; font-weight: 700; }
+.adm-pill.on { background: var(--lyte-navy); border-color: var(--lyte-navy); color: #fff; }
+.adm-pill.on span { color: var(--lyte-blue-light, #BFD0FE); }
+.adm-table--sub td { vertical-align: top; }
+.adm-row-click { cursor: pointer; }
+.adm-row-click:hover td { background: #FAFAFF; }
+.adm-store-name { font-weight: 600; color: #0F172A; }
+.adm-store-sub { font-size: 11.5px; color: #94A3B8; margin-top: 1px; white-space: normal; }
+.adm-late { color: #B91C1C; font-weight: 600; }
+.adm-soon { color: #B45309; font-weight: 600; }
+.adm-badge { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 100px; margin-right: 4px; }
+.adm-badge--active { background: #DCFCE7; color: #166534; }
+.adm-badge--suspended { background: #FEF3C7; color: #92400E; }
+.adm-badge--disabled { background: #F1F5F9; color: #475569; }
+.adm-badge--overdue { background: #FEE2E2; color: #991B1B; }
+.adm-use--active { background: #DCFCE7; color: #166534; }
+.adm-use--low { background: #FEF3C7; color: #92400E; }
+.adm-use--inactive { background: #FEE2E2; color: #991B1B; }
+.adm-use--never { background: #F1F5F9; color: #475569; }
+.adm-note { font-size: 12px; color: #94A3B8; margin-top: 12px; line-height: 1.5; }
+
+.adm-modal { position: fixed; inset: 0; z-index: 200; background: rgba(15,23,42,0.5); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.adm-modal-card { width: 100%; max-width: 640px; max-height: 92dvh; overflow-y: auto; background: #fff; border-radius: 18px; padding: 22px; box-shadow: 0 24px 70px rgba(15,23,42,0.35); }
+.adm-modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+.adm-modal-title { font-size: 18px; font-weight: 700; color: #0F172A; }
+.adm-x { border: none; background: #F1F5F9; width: 32px; height: 32px; border-radius: 50%; font-size: 20px; line-height: 1; color: #64748B; cursor: pointer; }
+.adm-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.adm-form label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; color: #64748B; }
+.adm-form .adm-input { width: 100%; font-weight: 400; }
+.adm-form-wide { grid-column: 1 / -1; }
+.adm-modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+.adm-modal-actions .adm-btn { border: none; cursor: pointer; font-family: inherit; }
+.adm-modal-actions .adm-btn-ghost { border: 1px solid #E2E0D9; }
+.adm-modal-actions .adm-btn:disabled { opacity: 0.55; cursor: default; }
+.adm-modal-sep { height: 1px; background: #EEEcE5; margin: 20px 0 16px; }
+.adm-modal-sub { font-size: 14px; font-weight: 700; color: #0F172A; }
+.adm-modal-hint { font-size: 12px; color: #94A3B8; margin: 2px 0 12px; line-height: 1.45; }
+.adm-error { margin-top: 10px; color: #B91C1C; font-size: 13px; font-weight: 600; }
+.adm-pay-list { display: flex; flex-direction: column; }
+.adm-pay-row { padding: 10px 0; border-top: 1px solid #F5F3EF; font-size: 13px; color: #334155; }
+.adm-pay-row:first-child { border-top: none; }
+
+@media (max-width: 1100px) { .adm-cards--sub { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 640px) { .adm-form { grid-template-columns: 1fr; } .adm-cards--sub { grid-template-columns: repeat(2, 1fr); } }

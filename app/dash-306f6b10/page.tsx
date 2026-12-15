@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '../lib/supabase'
+import Subscriptions from './Subscriptions'
 import './admin.css'
 
 interface StoreRow {
@@ -114,6 +115,8 @@ export default function AdminPage() {
         </div>
       </div>
 
+      <Subscriptions />
+
       <div className="adm-section">
         <div className="adm-section-title">Altas por dia (ultimos 14 dias)</div>
         <div className="adm-bars">
@@ -131,41 +134,18 @@ export default function AdminPage() {
         </div>
       </div>
 
-      <div className="adm-grid">
-        <div className="adm-section">
-          <div className="adm-section-title">Ultimos inicios de sesion</div>
-          <div className="adm-table-wrap">
-            <table className="adm-table">
-              <thead><tr><th>Correo</th><th>Fecha</th></tr></thead>
-              <tbody>
-                {s.recentLogins.map((l, i) => (
-                  <tr key={i}><td>{l.email}</td><td>{fmtDate(l.last_sign_in_at)}</td></tr>
-                ))}
-                {s.recentLogins.length === 0 && <tr><td colSpan={2} className="adm-empty-row">Sin datos todavia</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div className="adm-section">
-          <div className="adm-section-title">Tiendas ({s.stores.length})</div>
-          <div className="adm-table-wrap">
-            <table className="adm-table">
-              <thead><tr><th>Tienda</th><th>Dueño</th><th>Creada</th><th>Pedidos (30d)</th><th>Ingresos (30d)</th></tr></thead>
-              <tbody>
-                {s.stores.map(store => (
-                  <tr key={store.id}>
-                    <td><a href={`/${store.slug}`} target="_blank" rel="noreferrer">{store.name}</a></td>
-                    <td>{store.owner_email ?? '—'}</td>
-                    <td>{fmtDate(store.created_at)}</td>
-                    <td>{store.orders_last_30d}</td>
-                    <td>${store.revenue_last_30d.toFixed(2)}</td>
-                  </tr>
-                ))}
-                {s.stores.length === 0 && <tr><td colSpan={5} className="adm-empty-row">Sin tiendas todavia</td></tr>}
-              </tbody>
-            </table>
-          </div>
+      <div className="adm-section">
+        <div className="adm-section-title">Ultimos inicios de sesion</div>
+        <div className="adm-table-wrap">
+          <table className="adm-table">
+            <thead><tr><th>Correo</th><th>Fecha</th></tr></thead>
+            <tbody>
+              {s.recentLogins.map((l, i) => (
+                <tr key={i}><td>{l.email}</td><td>{fmtDate(l.last_sign_in_at)}</td></tr>
+              ))}
+              {s.recentLogins.length === 0 && <tr><td colSpan={2} className="adm-empty-row">Sin datos todavia</td></tr>}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

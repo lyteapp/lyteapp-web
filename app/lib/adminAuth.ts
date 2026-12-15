@@ -81,3 +81,15 @@ export function verifyChallengeToken(token: string): Record<string, string> | nu
     return null
   }
 }
+
+/** The platform admin behind a request (bearer token or passkey session cookie), or why not */
+export async function adminFromRequest(req: { headers: Headers; cookies: { get: (n: string) => { value: string } | undefined } }): Promise<{ email: string } | { status: 401 | 403; email?: string }> {
+  const bearer = (req.headers.get('authorization') ?? '').replace('Bearer ', '').trim()
+  const cookieSession = req.cookies.get(ADMIN_SESSION_COOKIE)?.value ?? ''
+  let email: string | null = null
+  if (bearer) email = await getEmailFromBearer(bearer)
+  if (!email && cookieSession) email = verifyAdminSessionToken(cookieSession)
+  if (!email) return { status: 401 }
+  if (!isAllowedAdminEmail(email)) return { status: 403, email }
+  return { email }
+}

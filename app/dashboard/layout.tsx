@@ -134,6 +134,27 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     }
   }, [loading, storeLoading, user, stores.length, pathname, router])
 
+  // Use of the app, for the platform admin: the last time this dashboard was open, and the days it was
+  useEffect(() => {
+    if (!storeId || !tourUserId) return
+    let lastPing = 0
+    let dayDone = ''
+    const ping = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - lastPing < 120_000) return
+      lastPing = Date.now()
+      supabase.from('store_activity').upsert({ store_id: storeId, last_seen_at: new Date().toISOString() }, { onConflict: 'store_id' }).then(() => {}, () => {})
+      const day = new Date().toISOString().slice(0, 10)
+      if (dayDone !== day) {
+        dayDone = day
+        supabase.from('store_activity_days').upsert({ store_id: storeId, day }, { onConflict: 'store_id,day', ignoreDuplicates: true }).then(() => {}, () => {})
+      }
+    }
+    ping()
+    const timer = setInterval(ping, 300_000)
+    document.addEventListener('visibilitychange', ping)
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', ping) }
+  }, [storeId, tourUserId])
+
   // No rubber-band past the header or past the bottom of the page (see
   // html.db-shell in dashboard.css) — only while the dashboard is mounted
   useEffect(() => {

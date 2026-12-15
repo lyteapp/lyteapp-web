@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
+import { useLyteSound } from '../../lib/useLyteSound'
 import '../../dashboard/pedidos/pedidos.css'
 import './display.css'
 
@@ -37,20 +38,6 @@ const NEXT: Record<string, { to: string; label: string; cls: string }> = {
   processing: { to: 'ready', label: 'Marcar listo', cls: 'ready' },
 }
 const readNumber = (key: string, fallback: number) => { try { return Number(localStorage.getItem(key) ?? fallback) || fallback } catch { return fallback } }
-
-// A short two-note chime made on the spot (no sound file)
-function chime(ctx: AudioContext) {
-  const now = ctx.currentTime
-  ;[[880, 0], [660, 0.22]].forEach(([f, at]) => {
-    const o = ctx.createOscillator(), g = ctx.createGain()
-    o.type = 'sine'; o.frequency.value = f
-    g.gain.setValueAtTime(0.0001, now + at)
-    g.gain.exponentialRampToValueAtTime(0.35, now + at + 0.02)
-    g.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.2)
-    o.connect(g).connect(ctx.destination)
-    o.start(now + at); o.stop(now + at + 0.22)
-  })
-}
 
 function elapsedLabel(createdAt: string, nowMs: number, warnMins: number, alertMins: number): { label: string; level: 'ok' | 'warn' | 'alert' } {
   const mins = Math.max(0, Math.floor((nowMs - new Date(createdAt).getTime()) / 60_000))
@@ -99,6 +86,7 @@ export default function DisplayApp() {
   const alertMins = readNumber('pd-alert-mins', 20)
 
   // sound: browsers only allow it after a touch
+  const { play, unlock: unlockSound } = useLyteSound()
   const audioRef = useRef<AudioContext | null>(null)
   const [soundOn, setSoundOn] = useState(false)
   const seen = useRef<Set<string> | null>(null)
@@ -154,6 +142,7 @@ export default function DisplayApp() {
   // the sound is allowed after the first touch
   useEffect(() => {
     const unlock = () => {
+      unlockSound()
       const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
       if (!AC) return
       if (!audioRef.current) audioRef.current = new AC()
@@ -161,18 +150,17 @@ export default function DisplayApp() {
     }
     window.addEventListener('pointerdown', unlock)
     return () => window.removeEventListener('pointerdown', unlock)
-  }, [])
+  }, [unlockSound])
 
-  // a new order to receive: chime and vibrate (not for what was already there on opening)
+  // a new order to receive: the dashboard's sound and vibrate (not for what was already there on opening)
   useEffect(() => {
     const ids = orders.filter(o => o.status === 'pending' && !o.waiting).map(o => o.id)
     const before = seen.current
     seen.current = new Set(ids)
     if (!before || !ids.some(id => !before.has(id))) return
-    const ctx = audioRef.current
-    if (ctx && ctx.state === 'running') chime(ctx)
+    if (audioRef.current?.state === 'running') play()
     try { navigator.vibrate?.([200, 100, 200]) } catch { /* not supported */ }
-  }, [orders])
+  }, [orders, play])
 
   // the comanda being looked at stays where it is while others arrive, change or leave
   const bodyRef = useRef<HTMLDivElement>(null)

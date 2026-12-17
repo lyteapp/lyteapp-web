@@ -101,6 +101,7 @@ const METHOD_CURRENCY: Record<string, { label: string; currency: string; symbol:
   'punto de venta':   { label: 'Punto de Venta',   currency: 'VES', symbol: 'Bs' },
   'punto_venta':      { label: 'Punto de Venta',   currency: 'VES', symbol: 'Bs' },
   'zelle':            { label: 'Zelle',            currency: 'USD', symbol: '$'  },
+  'zinli':            { label: 'Zinli',            currency: 'USD', symbol: '$'  },
   'efectivo usd':     { label: 'Efectivo USD',     currency: 'USD', symbol: '$'  },
   'efectivo':         { label: 'Efectivo USD',     currency: 'USD', symbol: '$'  },
   'usdt':             { label: 'USDT',             currency: 'USDT', symbol: '₮' },
@@ -121,7 +122,7 @@ function getCurrencyInfo(method: string | null) {
 }
 
 // The ways a payment can be recorded (same list the server accepts); CXC = pay later
-const PAY_METHODS = ['Efectivo USD', 'Efectivo Bs', 'Punto de Venta', 'Pago Móvil', 'Transferencia Bs', 'Zelle', 'USDT', 'Binance Pay', CXC]
+const PAY_METHODS = ['Efectivo USD', 'Efectivo Bs', 'Punto de Venta', 'Pago Móvil', 'Transferencia Bs', 'Zelle', 'Zinli', 'USDT', 'Binance Pay', CXC]
 // what each option is called in the pickers
 const METHOD_LABEL = (m: string) => (m === CXC ? 'CXC · Cuenta por cobrar' : m)
 // a CXC is paid later with any real method

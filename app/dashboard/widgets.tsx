@@ -352,7 +352,7 @@ function DeliveryTimes({ storeId }: WidgetProps) {
 
 // ── Caja de hoy (por método de pago) ─────────────────────────────────────
 const PAY_LABEL: Record<string, string> = {
-  pago_movil: 'Pago Móvil', 'pago movil': 'Pago Móvil', zelle: 'Zelle', paypal: 'PayPal', usdt: 'USDT',
+  pago_movil: 'Pago Móvil', 'pago movil': 'Pago Móvil', zelle: 'Zelle', zinli: 'Zinli', paypal: 'PayPal', usdt: 'USDT',
   efectivo: 'Efectivo', transferencia: 'Transferencia', binance: 'Binance Pay', punto_venta: 'Punto de venta', 'punto de venta': 'Punto de venta',
 }
 function CashToday({ storeId }: WidgetProps) {

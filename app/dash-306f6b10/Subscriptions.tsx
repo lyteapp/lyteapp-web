@@ -31,7 +31,7 @@ const PLANS: { id: string; name: string; price: number }[] = [
   { id: 'business', name: 'Business', price: 49 },
 ]
 const STATUS_LABEL: Record<Status, string> = { active: 'Activa', suspended: 'Suspendida', disabled: 'Desactivada' }
-const METHODS = ['Pago Móvil', 'Transferencia', 'Zelle', 'Binance / USDT', 'Efectivo', 'Otro']
+const METHODS = ['Pago Móvil', 'Transferencia', 'Zelle', 'Zinli', 'Binance / USDT', 'Efectivo', 'Otro']
 const planName = (id: string) => PLANS.find(p => p.id === id)?.name ?? id
 const planPrice = (id: string) => PLANS.find(p => p.id === id)?.price ?? 0
 

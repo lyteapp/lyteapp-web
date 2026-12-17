@@ -11,6 +11,7 @@ const STEPS = 6
 const METHODS = [
   { id: 'pago_movil',      icon: 'PM', name: 'Pago Móvil',         sub: 'Banco, cédula y teléfono' },
   { id: 'zelle',           icon: 'ZL', name: 'Zelle',              sub: 'Transferencia en USD' },
+  { id: 'zinli',           icon: 'ZN', name: 'Zinli',              sub: 'Billetera digital en USD' },
   { id: 'efectivo_usd',    icon: 'EF', name: 'Efectivo USD',        sub: 'Al momento de entrega' },
   { id: 'efectivo_bs',     icon: 'Bs', name: 'Efectivo Bs',         sub: 'Bolívares en mano' },
   { id: 'usdt',            icon: 'CR', name: 'USDT / Cripto',       sub: 'TRC20, BEP20' },

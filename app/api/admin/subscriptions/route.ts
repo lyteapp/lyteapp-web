@@ -4,7 +4,7 @@ import { adminFromRequest, errorMessage } from '../../../lib/adminAuth'
 
 const PLANS = ['free', 'starter', 'pro', 'business']
 const STATUSES = ['active', 'disabled', 'suspended']
-const METHODS = ['Pago Móvil', 'Transferencia', 'Zelle', 'Binance / USDT', 'Efectivo', 'Otro']
+const METHODS = ['Pago Móvil', 'Transferencia', 'Zelle', 'Zinli', 'Binance / USDT', 'Efectivo', 'Otro']
 
 const db = () => createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,

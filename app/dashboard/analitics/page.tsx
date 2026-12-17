@@ -67,6 +67,7 @@ const METHOD_CURRENCY: Record<string, { label: string; currency: string; symbol:
   'punto de venta':   { label: 'Punto de Venta',   currency: 'VES',  symbol: 'Bs' },
   'punto_venta':      { label: 'Punto de Venta',   currency: 'VES',  symbol: 'Bs' },
   'zelle':            { label: 'Zelle',            currency: 'USD',  symbol: '$'  },
+  'zinli':            { label: 'Zinli',            currency: 'USD',  symbol: '$'  },
   'efectivo usd':     { label: 'Efectivo USD',     currency: 'USD',  symbol: '$'  },
   'efectivo':         { label: 'Efectivo USD',     currency: 'USD',  symbol: '$'  },
   'usdt':             { label: 'USDT',             currency: 'USDT', symbol: '₮'  },

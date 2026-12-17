@@ -207,7 +207,7 @@ async function endShift(storeId: string, who: string, counted: number, at: strin
 
 // The ways Caja can record a payment (the labels the Caja screens know).
 // CXC = left to pay later (accounts receivable)
-const PAY_METHODS = ['Efectivo USD', 'Efectivo Bs', 'Punto de Venta', 'Pago Móvil', 'Transferencia Bs', 'Zelle', 'USDT', 'Binance Pay', 'CXC']
+const PAY_METHODS = ['Efectivo USD', 'Efectivo Bs', 'Punto de Venta', 'Pago Móvil', 'Transferencia Bs', 'Zelle', 'Zinli', 'USDT', 'Binance Pay', 'CXC']
 
 type PayLine = { method: string; amount: number }
 

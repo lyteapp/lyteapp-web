@@ -678,6 +678,8 @@ type TemplateConfig = {
   logoPosition?: 'left' | 'center' | 'right' | 'none'
   namePosition?: 'left' | 'center' | 'right' | 'none'
   headerOverBanner?: boolean
+  /** the header with no background or line: the page shows through */
+  headerTransparent?: boolean
   headerSticky?: boolean
   headerHeightPx?: number
   modalWizard?: boolean
@@ -2230,6 +2232,8 @@ export default function StoreShell({ store, products, categories = [], initialBc
   // when it floats over the banner. No scroll-position dependency: it's
   // anchored from the very start, not only once you've scrolled some amount.
   const cfgHeaderSticky = !!cfg.headerSticky
+  // (floating over the banner already is transparent, in its own frosted way)
+  const cfgHeaderTransparent = !!cfg.headerTransparent && !cfgHeaderOverBanner
   // headerHeightPx only sets a *minimum* height on the header — real content
   // (a tall logo, a wrapping name) can render taller than that. Measuring the
   // actual element avoids the category bar landing under/over the header by
@@ -2263,6 +2267,15 @@ export default function StoreShell({ store, products, categories = [], initialBc
     return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.55
   })()
   // The footer sits on the page background, so it needs light text when that's dark
+  // a transparent header that is anchored gets the page's color once the page scrolls under it
+  const [headerScrolled, setHeaderScrolled] = useState(false)
+  useEffect(() => {
+    if (!cfgHeaderTransparent || !cfgHeaderSticky) { setHeaderScrolled(false); return }
+    const onScroll = () => setHeaderScrolled(window.scrollY > 8)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [cfgHeaderTransparent, cfgHeaderSticky])
   const pageBgDark = (() => {
     const m = /^#?([0-9a-f]{6})$/i.exec(typeof cfg.pageBg === 'string' ? cfg.pageBg : '')
     if (!m) return false
@@ -6922,8 +6935,8 @@ export default function StoreShell({ store, products, categories = [], initialBc
     <div className={pageClass} style={welcomeOverlay ? { ...catalogPageStyle, height: '100vh', overflow: 'hidden', opacity: 0 } : catalogPageStyle}>
       {responsiveSizeCSS && <style dangerouslySetInnerHTML={{ __html: responsiveSizeCSS }} />}
       {renderCheckoutTransition()}
-      <div className={`sf-topbar${cfgHeaderOverBanner ? ' sf-topbar-glass' : ''}${cfgHeaderSticky && !cfgHeaderOverBanner ? ' sf-topbar-sticky' : ''}${cfgHeaderSticky && cfgHeaderOverBanner ? ' sf-topbar-pinned' : ''}${showHeaderAboveModal ? ' sf-topbar-above-modal' : ''}${!cfgHeaderOverBanner && headerBgDark ? ' sf-topbar-dark' : ''}`}
-        style={!cfgHeaderOverBanner && cfgHeaderBg ? { background: cfgHeaderBg } : undefined}>
+      <div className={`sf-topbar${cfgHeaderOverBanner ? ' sf-topbar-glass' : ''}${cfgHeaderSticky && !cfgHeaderOverBanner ? ' sf-topbar-sticky' : ''}${cfgHeaderSticky && cfgHeaderOverBanner ? ' sf-topbar-pinned' : ''}${showHeaderAboveModal ? ' sf-topbar-above-modal' : ''}${!cfgHeaderOverBanner && (cfgHeaderTransparent ? pageBgDark : headerBgDark) ? ' sf-topbar-dark' : ''}${cfgHeaderTransparent ? ` sf-topbar-clear${headerScrolled ? ' sf-topbar-clear-scrolled' : ''}` : ''}`}
+        style={!cfgHeaderOverBanner && cfgHeaderBg && !cfgHeaderTransparent ? { background: cfgHeaderBg } : undefined}>
         <div className="sf-topbar-inner sf-topbar-3col">
           <div className="sf-topbar-slot-left">
             {cfg.showMenuButton && (

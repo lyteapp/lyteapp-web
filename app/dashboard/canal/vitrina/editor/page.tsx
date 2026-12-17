@@ -399,6 +399,14 @@ type DeviceId = 'mobile' | 'tablet' | 'tablet-h' | 'desktop'
 // "Cancelar" in the unsaved-changes notice remounts the editor, so every
 // setting goes back to what's stored (and the preview with it); the open
 // tool, device and store stay as they were.
+/** A dark color (so what sits on it turns light) */
+function isDarkColor(hex: string) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
+  if (!m) return false
+  const n = parseInt(m[1], 16)
+  return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 < 0.55
+}
+
 export default function EditorPage() {
   const [boot, setBoot] = useState<{ n: number; keep: EditorKeep }>({ n: 0, keep: {} })
   return <Editor key={boot.n} keep={boot.keep} onDiscard={keep => setBoot(b => ({ n: b.n + 1, keep }))} />
@@ -463,6 +471,7 @@ function Editor({ keep, onDiscard }: { keep: EditorKeep; onDiscard: (keep: Edito
   const [headerIconColor, setHeaderIconColor] = useState('')
   const [headerBg, setHeaderBg] = useState('')
   const [headerOverBanner, setHeaderOverBanner] = useState(false)
+  const [headerTransparent, setHeaderTransparent] = useState(false)
   const [headerSticky, setHeaderSticky] = useState(false)
   const [modalWizard, setModalWizard] = useState(false)
   const [hideVariableCount, setHideVariableCount] = useState(false)
@@ -742,6 +751,7 @@ function Editor({ keep, onDiscard }: { keep: EditorKeep; onDiscard: (keep: Edito
       if (cfg.headerIconColor) setHeaderIconColor(cfg.headerIconColor as string)
       setHeaderBg(typeof cfg.headerBg === 'string' ? cfg.headerBg : '')
       if (cfg.headerOverBanner !== undefined) setHeaderOverBanner(cfg.headerOverBanner as boolean)
+      setHeaderTransparent(cfg.headerTransparent === true)
       if (cfg.headerSticky !== undefined) setHeaderSticky(cfg.headerSticky as boolean)
       if (cfg.modalWizard !== undefined) setModalWizard(cfg.modalWizard as boolean)
       if (cfg.hideVariableCount !== undefined) setHideVariableCount(cfg.hideVariableCount as boolean)
@@ -964,6 +974,7 @@ function Editor({ keep, onDiscard }: { keep: EditorKeep; onDiscard: (keep: Edito
       .sf-topbar-inner { min-height: ${sizeValue('headerHeightPx', headerHeightPx)}px !important; }
       ${headerIconColor ? `.sf-menu-btn, .sf-header-icon-btn { color: ${headerIconColor} !important; }` : ''}
       ${headerBg ? `.sf-topbar:not(.sf-topbar-glass), .sf-nav { background: ${headerBg} !important; }` : ''}
+      ${headerTransparent && !headerOverBanner ? `.sf-topbar:not(.sf-topbar-glass) { background: transparent !important; border-bottom-color: transparent !important; box-shadow: none !important; }${isDarkColor(pageBg) ? ` .sf-topbar:not(.sf-topbar-glass) .sf-nav-name { color: #F8FAFC; } ${headerIconColor ? '' : '.sf-topbar:not(.sf-topbar-glass) :is(.sf-menu-btn, .sf-header-icon-btn) { color: #F8FAFC; }'}` : ''}` : ''}
     `
   }
 
@@ -1249,7 +1260,7 @@ function Editor({ keep, onDiscard }: { keep: EditorKeep; onDiscard: (keep: Edito
   useEffect(() => {
     applyPreview()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageBg, cardBg, catTitleColor, textColor, pageFont, fontSizePx, textAlign, photoShape, photoSize, variantShape, variantSize, accentColor, priceColor, priceSize, priceFont, catTitleFont, productNameFont, categoryNavStyle, categorySpacing, logoShape, logoSizePx, headerHeightPx, headerIconColor, headerBg, activeTool, newBlockType, newBlockContent, newBlockFontSize, newBlockFontWeight, newBlockColor, newBlockAlign, newBlockFont, contentBlocks, blockGroups, newBlockButtons, newBlockButtonStyle, newBlockButtonSize, newBlockButtonWidth, editingBlockId, newBlockImageSize, enableReorder, reorderBannerEnabled, reorderPosition, reorderTitle, reorderImageUrl, reorderFontSize, reorderFontWeight, reorderColor, reorderFont, reorderButtonStyle, reorderButtonSize, reorderButtonColor, reorderScale, reorderInset, ads, deviceType, responsiveSizes])
+  }, [pageBg, cardBg, catTitleColor, textColor, pageFont, fontSizePx, textAlign, photoShape, photoSize, variantShape, variantSize, accentColor, priceColor, priceSize, priceFont, catTitleFont, productNameFont, categoryNavStyle, categorySpacing, logoShape, logoSizePx, headerHeightPx, headerIconColor, headerBg, headerTransparent, activeTool, newBlockType, newBlockContent, newBlockFontSize, newBlockFontWeight, newBlockColor, newBlockAlign, newBlockFont, contentBlocks, blockGroups, newBlockButtons, newBlockButtonStyle, newBlockButtonSize, newBlockButtonWidth, editingBlockId, newBlockImageSize, enableReorder, reorderBannerEnabled, reorderPosition, reorderTitle, reorderImageUrl, reorderFontSize, reorderFontWeight, reorderColor, reorderFont, reorderButtonStyle, reorderButtonSize, reorderButtonColor, reorderScale, reorderInset, ads, deviceType, responsiveSizes])
 
   // ── Auto-save category shape (reloads iframe immediately) ─
   async function saveBrandMedia(logo: string, slides: string[]) {
@@ -1370,7 +1381,7 @@ function Editor({ keep, onDiscard }: { keep: EditorKeep; onDiscard: (keep: Edito
       priceColor, accentColor, priceFont: priceFont || pageFont, priceSize,
       catTitleFont: catTitleFont || undefined, productNameFont: productNameFont || undefined,
       categoryNavStyle, showCatNav, stickyCatNav, catNavOverBanner, categorySpacing,
-      logoShape, logoSizePx, logoPosition, namePosition, showMenuButton, showHeaderSearch, showHeaderCart, headerIconColor: headerIconColor || undefined, headerBg: headerBg || undefined, headerOverBanner, headerSticky, headerHeightPx, modalWizard, hideVariableCount, showMinHint, modalSize, modalBg: modalBg || undefined, customFonts: customFonts.length ? customFonts : undefined, variantShape, variantBg: variantBg || undefined, variantSelBg: variantSelBg || undefined, variantSize, enableReorder, reorderBannerEnabled: enableReorder ? reorderBannerEnabled : undefined, reorderHeaderButton: enableReorder ? reorderHeaderButton : undefined, reorderHeaderHintSeconds: (enableReorder && reorderHeaderButton) ? reorderHeaderHintSeconds : undefined, reorderFloatSeconds: reorderFloatSeconds > 0 ? reorderFloatSeconds : undefined,
+      logoShape, logoSizePx, logoPosition, namePosition, showMenuButton, showHeaderSearch, showHeaderCart, headerIconColor: headerIconColor || undefined, headerBg: headerBg || undefined, headerOverBanner, headerTransparent: headerTransparent || undefined, headerSticky, headerHeightPx, modalWizard, hideVariableCount, showMinHint, modalSize, modalBg: modalBg || undefined, customFonts: customFonts.length ? customFonts : undefined, variantShape, variantBg: variantBg || undefined, variantSelBg: variantSelBg || undefined, variantSize, enableReorder, reorderBannerEnabled: enableReorder ? reorderBannerEnabled : undefined, reorderHeaderButton: enableReorder ? reorderHeaderButton : undefined, reorderHeaderHintSeconds: (enableReorder && reorderHeaderButton) ? reorderHeaderHintSeconds : undefined, reorderFloatSeconds: reorderFloatSeconds > 0 ? reorderFloatSeconds : undefined,
       reorderPosition: reorderPosition !== 'right' ? reorderPosition : undefined,
       reorderTitle: reorderTitle.trim() || undefined,
       reorderImageUrl: reorderImageUrl || undefined,
@@ -3311,6 +3322,34 @@ function Editor({ keep, onDiscard }: { keep: EditorKeep; onDiscard: (keep: Edito
                 />
               </label>
             </div>
+
+            <div className="ed-tp-subtitle" style={{ marginTop: 14 }}>Encabezado transparente</div>
+            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: '#F8FAFC', borderRadius: 10, cursor: 'pointer', gap: 12, opacity: headerOverBanner ? 0.55 : 1 }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#0F172A', lineHeight: 1.2 }}>Sin fondo ni línea</div>
+                <div style={{ fontSize: 11, color: '#94A3B8', marginTop: 3 }}>{headerOverBanner ? 'Ya flota transparente sobre el banner: apaga esa opción para usar este.' : 'El encabezado no tiene fondo: se ve el fondo de tu página. Si además lo anclas, toma el color de la página al hacer scroll para que se lea.'}</div>
+              </div>
+              <div style={{ position: 'relative', flexShrink: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={headerTransparent}
+                  disabled={headerOverBanner}
+                  onChange={e => setHeaderTransparent(e.target.checked)}
+                  style={{ opacity: 0, width: 0, height: 0, position: 'absolute' }}
+                />
+                <div style={{
+                  width: 38, height: 22, borderRadius: 100,
+                  background: headerTransparent && !headerOverBanner ? 'var(--lyte-navy)' : '#D1D5DB',
+                  transition: 'background 0.2s', cursor: 'pointer', position: 'relative',
+                }}>
+                  <div style={{
+                    position: 'absolute', top: 4, left: headerTransparent && !headerOverBanner ? 18 : 4,
+                    width: 14, height: 14, borderRadius: '50%', background: 'white',
+                    transition: 'left 0.2s',
+                  }} />
+                </div>
+              </div>
+            </label>
 
             <div className="ed-tp-subtitle" style={{ marginTop: 14 }}>Encabezado sobre el banner</div>
             <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: '#F8FAFC', borderRadius: 10, cursor: 'pointer', gap: 12 }}>

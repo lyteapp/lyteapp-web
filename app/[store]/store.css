@@ -3730,3 +3730,9 @@ html.sf-kiosk-lock, html.sf-kiosk-lock body { overflow: hidden; height: 100%; }
 }
 .sf-splash-wa:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(37,211,102,0.5); }
 .sf-splash-wa svg { width: 26px; height: 26px; }
+
+/* The price in Bs under a product's price (optional) */
+.sf-bs-price {
+  display: block; margin-top: 2px; font-size: 0.72em; font-weight: 600; line-height: 1.2;
+  color: var(--sf-text-muted, #64748B); letter-spacing: 0; opacity: 0.9; white-space: nowrap;
+}

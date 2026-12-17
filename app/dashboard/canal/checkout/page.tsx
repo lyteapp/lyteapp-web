@@ -82,6 +82,7 @@ interface CheckoutSettings {
   requirePaymentMethod: boolean; requirePaymentProof: boolean
   whatsappFloating: boolean
   showBcvInSummary: boolean
+  showBsOnProducts: boolean
   showLocationLink: boolean
   // Link of the payment proof in the WhatsApp order message
   showProofLink: boolean
@@ -106,6 +107,7 @@ const DEFAULTS: CheckoutSettings = {
   whatsappFloating: false,
   accentColor: '',
   showBcvInSummary: true,
+  showBsOnProducts: false,
   showLocationLink: false,
   showProofLink: true,
   stepCheckout: false,
@@ -787,6 +789,13 @@ export default function CheckoutPage() {
                     <div className="cn-toggle-hint">Agrega una linea con el total en bolivares (tasa BCV) debajo del total en el resumen del pedido</div>
                   </div>
                   <Toggle checked={settings.showBcvInSummary} onChange={v => setSetting('showBcvInSummary', v)} />
+                </div>
+                <div className="cn-toggle-row" style={{ marginTop: 16 }}>
+                  <div className="cn-toggle-info">
+                    <div className="cn-toggle-label">Mostrar el precio en Bs en cada producto</div>
+                    <div className="cn-toggle-hint">Agrega una linea con el precio en bolivares debajo del precio de cada producto de la tienda, con la tasa de tu tienda (BCV o la tasa propia que pusiste en Configuracion)</div>
+                  </div>
+                  <Toggle checked={settings.showBsOnProducts} onChange={v => setSetting('showBsOnProducts', v)} />
                 </div>
               </div>
             </div>

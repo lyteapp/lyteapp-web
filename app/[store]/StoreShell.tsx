@@ -774,6 +774,8 @@ type Store = {
     requirePaymentMethod?: boolean; requirePaymentProof?: boolean
     whatsappFloating?: boolean
     showBcvInSummary?: boolean
+    /** the price in Bs (the store's rate) under each product's price */
+    showBsOnProducts?: boolean
     rateMode?: 'bcv' | 'custom'
     showLocationLink?: boolean
     // Whether the payment proof's link goes in the WhatsApp message (on unless false)
@@ -2142,6 +2144,10 @@ export default function StoreShell({ store, products, categories = [], initialBc
   const VES_METHODS = new Set(['pago_movil', 'efectivo_bs', 'transferencia', 'punto_venta', 'debito_inmediato'])
   const selectedMethodIsVES = VES_METHODS.has(selectedPayment)
   const vesAmount = selectedMethodIsVES && bcvRate && cs.showBcvInSummary !== false ? orderTotal * bcvRate : null
+  // the price in Bs under a product's price, when the store turned it on
+  const bsLine = (amount: number) => bcvRate && cs.showBsOnProducts === true
+    ? <span className="sf-bs-price">Bs {(amount * bcvRate).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+    : null
 
   // ── Template config ──
   const FONT_MAP: Record<string, string> = {
@@ -3177,6 +3183,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
               {modalProduct.description && <div className="sf-modal-desc">{modalProduct.description}</div>}
               <div className="sf-modal-base-price">
                 {currencySymbol}{(modalProduct.price + modalExtraPrice).toFixed(2)}
+                {bsLine(modalProduct.price + modalExtraPrice)}
                 {productSale(modalProduct)
                   ? <>
                       <span className="sf-modal-base-price-was">{currencySymbol}{(productSale(modalProduct)!.was + modalExtraPrice).toFixed(2)}</span>
@@ -6382,6 +6389,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
             <div className="sf-card-price">
               {currencySymbol}{Number(product.price).toFixed(2)}
               {productSale(product) && <span className="sf-price-was">{currencySymbol}{productSale(product)!.was.toFixed(2)}</span>}
+              {bsLine(Number(product.price))}
             </div>
           </div>
         </div>
@@ -6502,6 +6510,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
           <div className="sf-esc-price">
             {currencySymbol}{Number(product.price).toFixed(2)}
             {productSale(product) && <span className="sf-price-was">{currencySymbol}{productSale(product)!.was.toFixed(2)}</span>}
+            {bsLine(Number(product.price))}
           </div>
         </div>
       </div>
@@ -6624,6 +6633,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
           <div className="sf-cat-price">
             {currencySymbol}{Number(product.price).toFixed(2)}
             {productSale(product) && <span className="sf-price-was">{currencySymbol}{productSale(product)!.was.toFixed(2)}</span>}
+            {bsLine(Number(product.price))}
           </div>
         </div>
       </div>
@@ -6820,6 +6830,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
                         <span className="sf-kiosk-card-price">
                           {currencySymbol}{Number(p.price).toFixed(2)}
                           {sale && <span className="sf-price-was">{currencySymbol}{sale.was.toFixed(2)}</span>}
+                          {bsLine(Number(p.price))}
                         </span>
                       </span>
                     </button>
@@ -7172,6 +7183,7 @@ export default function StoreShell({ store, products, categories = [], initialBc
                         <div className="sf-vit-hero-price">
                           {currencySymbol}{Number(vitHero.price).toFixed(2)}
                           {productSale(vitHero) && <span className="sf-price-was">{currencySymbol}{productSale(vitHero)!.was.toFixed(2)}</span>}
+                          {bsLine(Number(vitHero.price))}
                         </div>
                       </div>
                     </div>
